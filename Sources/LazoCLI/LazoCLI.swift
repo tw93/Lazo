@@ -47,6 +47,8 @@ struct LazoCLI {
             return try runNotify(args: args)
         case "inbox":
             return try runInbox(args: args)
+        case "doctor":
+            return runDoctor()
         default:
             fputs("lazo: unknown command '\(command)'\n", stderr)
             printUsage()
@@ -494,6 +496,59 @@ struct LazoCLI {
         return 0
     }
 
+    // MARK: - doctor
+
+    private static func runDoctor() -> Int32 {
+        let fm = FileManager.default
+        let cfgURL = LazoPaths.defaultConfigURL
+        let loaded = LazoConfigLoader.loadOrEmpty(from: cfgURL)
+        var issues = 0
+
+        print("Lazo \(lazoVersion) doctor")
+        print("")
+
+        if !loaded.exists {
+            print("[!] Config:       missing (\(cfgURL.path)) -> run `lazo init`")
+            issues += 1
+        } else if let err = loaded.error {
+            print("[x] Config:       invalid (\(err))")
+            issues += 1
+        } else {
+            print("[ok] Config:      \(cfgURL.path) (\(loaded.config.devices.count) device(s))")
+        }
+
+        let term = TerminalLauncher.detectTerminal(preference: loaded.config.terminal)
+        print("[ok] Terminal:    \(term.rawValue) (preference: \(loaded.config.terminal))")
+
+        let ssOK = fm.fileExists(atPath: "/System/Applications/Utilities/Screen Sharing.app")
+        print("[\(ssOK ? "ok" : "!")] ScreenShare: \(ssOK ? "Screen Sharing.app" : "not found")")
+
+        if let rdpApp = RDPLauncher.installedAppPath() {
+            print("[ok] RDP client:  \(rdpApp)")
+        } else {
+            print("[--] RDP client:  not installed (optional: brew install --cask windows-app)")
+        }
+
+        let tsPaths = ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
+        if let ts = tsPaths.first(where: { fm.isExecutableFile(atPath: $0) }) {
+            print("[ok] Tailscale:   \(ts)")
+        } else {
+            print("[--] Tailscale:   not installed (optional)")
+        }
+
+        let leasesDir = loaded.config.expandedLeasesDirURL.path
+        let leasesOK = fm.fileExists(atPath: leasesDir)
+        print("[ok] Leases dir:  \(leasesDir)\(leasesOK ? "" : " (will be created on first lease)")")
+
+        if let inbox = loaded.config.inbox, inbox.enabled {
+            print("[ok] Inbox hook:  enabled (\(inbox.effectiveStateFileURL.path))")
+        } else {
+            print("[--] Inbox hook:  disabled (optional)")
+        }
+
+        return issues == 0 ? 0 : 1
+    }
+
     // MARK: - Helpers
 
     private static func stringFlag(_ flag: String, in args: [String]) -> String? {
@@ -545,6 +600,7 @@ struct LazoCLI {
           lazo run <id> [--lease 30] [--no-sync] -- <cmd> Sync git snapshot and run command cleanly on remote
           lazo notify --title <text> [...]                Push an item to local inbox.json
           lazo inbox [--json]                             List current inbox items
+          lazo doctor                                     Check config, terminal, Screen Sharing, RDP, and Tailscale
         """)
     }
 }
