@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 1024 1024">
+  <defs>
+    <mask id="weave" maskUnits="userSpaceOnUse">
+      <rect x="0" y="0" width="1024" height="1024" fill="#ffffff"/>
+      <path d="M 380 352 L 424 352 A 160 160 0 0 1 578 468" fill="none" stroke="#000000" stroke-width="156" stroke-linecap="butt"/>
+      <path d="M 644 672 L 600 672 A 160 160 0 0 1 446 556" fill="none" stroke="#000000" stroke-width="156" stroke-linecap="butt"/>
+    </mask>
+  </defs>
+  <g transform="rotate(-45 512 512)" fill="none" stroke="#000000" stroke-width="88">
+    <g mask="url(#weave)">
+      <rect x="148" y="352" width="436" height="320" rx="160" ry="160"/>
+      <rect x="440" y="352" width="436" height="320" rx="160" ry="160"/>
+    </g>
+    <path d="M 364 352 L 424 352 A 160 160 0 0 1 584 512" stroke-linecap="butt"/>
+    <path d="M 660 672 L 600 672 A 160 160 0 0 1 440 512" stroke-linecap="butt"/>
+  </g>
+</svg>

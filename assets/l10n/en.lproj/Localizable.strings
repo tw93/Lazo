@@ -1,0 +1,74 @@
+"status.probing" = "Probing";
+"status.online" = "Online";
+"status.offline" = "Offline";
+"status.remote" = "Remote";
+"status.connected" = "Connected";
+"status.agent_busy" = "Agent Busy";
+
+"header.config.help" = "Open ~/.config/lazo/config.json";
+"header.refresh.help" = "Refresh devices and inbox";
+
+"empty.title" = "No machines configured yet";
+"empty.body" = "Scan your local network (Bonjour) and Tailscale to generate ~/.config/lazo/config.json.";
+"empty.scan" = "Scan Network";
+"empty.scanning" = "Scanning…";
+"empty.edit" = "Edit Config";
+"error.config_title" = "Config parse error";
+"error.open_config" = "Open config.json";
+
+"device.disconnect" = "Disconnect";
+"device.disconnect.help" = "Close active remote desktop";
+"device.ssh.help" = "Open SSH for %@";
+"device.focus.help" = "Focus %@%@";
+"device.screen.help" = "Connect Screen Sharing to %@%@";
+"device.rdp.help" = "Open RDP to %@%@%@";
+"device.lease.help" = "Leased by %@ (%dm left): %@";
+
+"inbox.tab.inbox" = "Inbox";
+"inbox.tab.decisions" = "Decisions";
+"inbox.logs" = "Logs";
+"inbox.empty" = "All clear";
+"inbox.in_progress" = "In progress";
+"inbox.more" = "%d more…";
+"inbox.note.placeholder" = "Add a note or decision for the agent (optional)";
+"inbox.action.dismiss" = "Dismiss";
+"inbox.action.approve" = "Approve";
+"inbox.action.decide" = "Decide";
+"inbox.action.open" = "Open ↗";
+"inbox.action.in_progress" = "In Progress";
+"inbox.action.done" = "Done";
+"inbox.action.send" = "Send";
+"inbox.expand.help" = "Expand to view details and act";
+"inbox.collapse.help" = "Collapse";
+"inbox.quick_dismiss.help" = "Mark resolved and remove";
+"inbox.open_link.help" = "Open source link";
+
+"sync.pending" = "%d pending sync";
+"sync.retry" = "Retry";
+
+"footer.high_perf" = "High Perf";
+"footer.standard" = "Standard";
+"footer.high_perf.help" = "Apple High-Performance Screen Sharing (switch to Standard when connecting to two Macs simultaneously)";
+"footer.autostart" = "Auto-start";
+"footer.autostart.help" = "Launch Lazo at login";
+"footer.quit" = "Quit";
+
+"toast.scanning" = "Scanning LAN & Tailscale…";
+"toast.discovered" = "Discovered %d device(s)";
+"toast.starter_created" = "Created starter config.json";
+"toast.init_failed" = "Init failed: %@";
+"toast.no_host" = "No host configured for %@";
+"toast.windows_app_missing" = "Windows App missing; brew command copied";
+"toast.ssh_failed" = "SSH launch failed: %@";
+"toast.logs_failed" = "Failed to open logs";
+"toast.app_not_found" = "App not found: %@";
+"toast.marked_in_progress" = "Marked in progress…";
+"toast.syncing" = "Syncing decision…";
+"toast.saved_offline" = "Saved locally; will retry when online";
+"toast.synced" = "Synced";
+"toast.retrying_sync" = "Retrying pending sync…";
+"toast.all_synced" = "All pending items synced";
+"toast.still_queued" = "%d item(s) still queued";
+"toast.login_failed" = "Launch at login failed: %@";
+
+"notification.open" = "Open";

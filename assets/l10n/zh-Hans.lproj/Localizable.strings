@@ -1,0 +1,74 @@
+"status.probing" = "探测中";
+"status.online" = "局域网";
+"status.offline" = "离家模式";
+"status.remote" = "远端";
+"status.connected" = "已连接";
+"status.agent_busy" = "Agent 占用";
+
+"header.config.help" = "打开配置文件 ~/.config/lazo/config.json";
+"header.refresh.help" = "刷新设备状态与待办";
+
+"empty.title" = "还没有配置设备";
+"empty.body" = "扫描局域网（Bonjour）与 Tailscale，自动生成 ~/.config/lazo/config.json。";
+"empty.scan" = "扫描局域网";
+"empty.scanning" = "扫描中…";
+"empty.edit" = "编辑配置";
+"error.config_title" = "配置文件解析失败";
+"error.open_config" = "打开 config.json";
+
+"device.disconnect" = "断开";
+"device.disconnect.help" = "退出当前远程桌面";
+"device.ssh.help" = "打开 %@ SSH 终端";
+"device.focus.help" = "点击切回 %@ 远程窗口%@";
+"device.screen.help" = "点击连接 %@ 屏幕共享%@";
+"device.rdp.help" = "点击打开 %@ RDP 远程桌面%@%@";
+"device.lease.help" = "由 %@ 占用（剩余 %d 分钟）：%@";
+
+"inbox.tab.inbox" = "巡检";
+"inbox.tab.decisions" = "拍板";
+"inbox.logs" = "巡检日志";
+"inbox.empty" = "暂无待处理事项";
+"inbox.in_progress" = "处理中";
+"inbox.more" = "其余 %d 条（查看全部）";
+"inbox.note.placeholder" = "留一句备注，或写明给 Agent 的拍板口径（可选）";
+"inbox.action.dismiss" = "过时忽略";
+"inbox.action.approve" = "按建议定";
+"inbox.action.decide" = "按备注定";
+"inbox.action.open" = "打开原文 ↗";
+"inbox.action.in_progress" = "处理中";
+"inbox.action.done" = "已完成";
+"inbox.action.send" = "发给 Agent";
+"inbox.expand.help" = "点击展开详情并处置";
+"inbox.collapse.help" = "收起";
+"inbox.quick_dismiss.help" = "一键标记已处理并移出列表";
+"inbox.open_link.help" = "打开原链接";
+
+"sync.pending" = "有 %d 条拍板待同步";
+"sync.retry" = "重试";
+
+"footer.high_perf" = "高性能";
+"footer.standard" = "标准";
+"footer.high_perf.help" = "Apple 高性能 60fps 动态分辨率（同时连两台 Mac 时切到标准）";
+"footer.autostart" = "登录启动";
+"footer.autostart.help" = "开机自动常驻菜单栏";
+"footer.quit" = "退出";
+
+"toast.scanning" = "正在扫描局域网与 Tailscale…";
+"toast.discovered" = "已发现 %d 台设备并写入配置";
+"toast.starter_created" = "已生成初始配置文件";
+"toast.init_failed" = "初始化失败：%@";
+"toast.no_host" = "%@ 未配置主机地址";
+"toast.windows_app_missing" = "未装 Windows App，已复制安装命令";
+"toast.ssh_failed" = "打开 SSH 失败：%@";
+"toast.logs_failed" = "打开巡检日志失败";
+"toast.app_not_found" = "未找到应用：%@";
+"toast.marked_in_progress" = "已标为处理中，同步中…";
+"toast.syncing" = "已提交，同步中…";
+"toast.saved_offline" = "已记本地，连上后自动同步";
+"toast.synced" = "已同步";
+"toast.retrying_sync" = "正在补推待同步队列…";
+"toast.all_synced" = "已全部同步";
+"toast.still_queued" = "仍有 %d 条待同步";
+"toast.login_failed" = "登录项设置失败：%@";
+
+"notification.open" = "查看详情";

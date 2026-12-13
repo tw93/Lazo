@@ -1,0 +1,711 @@
+import AppKit
+import LazoCore
+import SwiftUI
+
+struct LazoPopoverView: View {
+    enum InboxTab { case inbox, decide }
+
+    @ObservedObject var store: FleetStore
+    @State private var expandedItemID: String?
+    @State private var inboxTab: InboxTab = .inbox
+    @State private var refreshHovered = false
+    @State private var configHovered = false
+    @State private var logHovered = false
+    @State private var retryHovered = false
+
+    private var activeTab: InboxTab {
+        if inboxTab == .inbox && store.inboxItems.isEmpty && !store.decideItems.isEmpty {
+            return .decide
+        }
+        return inboxTab
+    }
+
+    private var visibleItems: [InboxItem] {
+        activeTab == .inbox ? store.inboxItems : store.decideItems
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            headerBar
+            sectionHairline
+
+            if let err = store.configError {
+                configErrorBanner(err)
+            } else if store.devices.isEmpty {
+                emptyOnboardingSection
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(store.devices) { device in
+                        DeviceRowView(
+                            device: device,
+                            state: store.states[device.id] ?? ProbeResult(),
+                            lease: store.activeLeases[device.id],
+                            runtimeStatus: store.deviceStatuses[device.id],
+                            store: store
+                        )
+                    }
+                }
+                .padding(.horizontal, Sumi.Spacing.s2)
+                .padding(.vertical, Sumi.Spacing.inline)
+            }
+
+            if store.showInboxSection {
+                sectionHairline
+                inboxSection
+            }
+
+            if store.pendingSyncCount > 0 {
+                HStack(spacing: Sumi.Spacing.inline) {
+                    Circle()
+                        .fill(Sumi.Colors.warning)
+                        .frame(width: 5, height: 5)
+                    Text(L10n.tr("sync.pending", store.pendingSyncCount))
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgSecondary)
+                    Spacer(minLength: 0)
+                    Text(L10n.tr("sync.retry"))
+                        .font(Sumi.TypeScale.captionMedium)
+                        .foregroundStyle(retryHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.accent)
+                }
+                .padding(.horizontal, Sumi.Spacing.s4)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+                .onHover { retryHovered = $0 }
+                .pointingHandCursor()
+                .onTapGesture { store.flushPendingSync() }
+            }
+
+            if let toast = store.toastMessage {
+                HStack(spacing: Sumi.Spacing.inline) {
+                    Circle()
+                        .fill(store.toastIsSuccess ? Sumi.Colors.success : Sumi.Colors.warning)
+                        .frame(width: 5, height: 5)
+                    Text(toast)
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Sumi.Spacing.s4)
+                .padding(.vertical, Sumi.Spacing.inline)
+                .transition(.opacity)
+            }
+
+            sectionHairline
+            footerBar
+        }
+        .frame(width: 388)
+        .background(Sumi.Colors.paper)
+        .defaultPointerRoot()
+        .focusEffectDisabled()
+        .animation(Sumi.Motion.standard, value: expandedItemID)
+        .animation(Sumi.Motion.hover, value: store.toastMessage)
+        .onAppear {
+            store.refreshIfStale(force: false)
+        }
+    }
+
+    private var sectionHairline: some View {
+        Rectangle()
+            .fill(Sumi.Colors.hairline)
+            .frame(height: 0.5)
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: Sumi.Spacing.s2) {
+            Text("Lazo")
+                .font(Sumi.TypeScale.title)
+                .foregroundStyle(Sumi.Colors.fgPrimary)
+
+            if !store.devices.isEmpty {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 5.5, height: 5.5)
+                    Text(statusText)
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgMuted)
+                }
+            }
+
+            Spacer(minLength: Sumi.Spacing.s2)
+
+            Button {
+                store.openConfigInEditor()
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(configHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(configHovered ? Sumi.Colors.surfaceControl : .clear))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { configHovered = $0 }
+            .pointingHandCursor()
+            .animation(Sumi.Motion.hover, value: configHovered)
+            .help(L10n.tr("header.config.help"))
+
+            Button {
+                store.refreshIfStale(force: true)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(refreshHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(refreshHovered ? Sumi.Colors.surfaceControl : .clear))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { refreshHovered = $0 }
+            .pointingHandCursor()
+            .animation(Sumi.Motion.hover, value: refreshHovered)
+            .help(L10n.tr("header.refresh.help"))
+        }
+        .padding(.horizontal, Sumi.Spacing.s4)
+        .padding(.vertical, 10)
+    }
+
+    private func configErrorBanner(_ error: String) -> some View {
+        VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
+            Text(L10n.tr("error.config_title"))
+                .font(Sumi.TypeScale.footnote)
+                .foregroundStyle(Sumi.Colors.danger)
+            Text(error)
+                .font(Sumi.TypeScale.caption)
+                .foregroundStyle(Sumi.Colors.fgSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            SumiPillButton(title: L10n.tr("error.open_config"), role: .cardNeutral) {
+                store.openConfigInEditor()
+            }
+        }
+        .padding(Sumi.Spacing.s4)
+    }
+
+    private var emptyOnboardingSection: some View {
+        VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
+            Text(L10n.tr("empty.title"))
+                .font(Sumi.TypeScale.body)
+                .foregroundStyle(Sumi.Colors.fgPrimary)
+            Text(L10n.tr("empty.body"))
+                .font(Sumi.TypeScale.caption)
+                .foregroundStyle(Sumi.Colors.fgMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Sumi.Spacing.s2) {
+                SumiPillButton(
+                    title: store.isDiscovering ? L10n.tr("empty.scanning") : L10n.tr("empty.scan"),
+                    role: .commit
+                ) {
+                    store.discoverAndCreateConfig()
+                }
+                SumiPillButton(title: L10n.tr("empty.edit"), role: .cardNeutral) {
+                    store.openConfigInEditor()
+                }
+            }
+            .padding(.top, 2)
+        }
+        .padding(Sumi.Spacing.s4)
+    }
+
+    private var inboxSection: some View {
+        VStack(alignment: .leading, spacing: Sumi.Spacing.s1) {
+            HStack(spacing: Sumi.Spacing.s3) {
+                tabLabel(
+                    title: L10n.tr("inbox.tab.inbox"),
+                    count: store.unreadInboxCount,
+                    urgent: store.urgentInboxCount > 0,
+                    selected: activeTab == .inbox
+                ) {
+                    expandedItemID = nil
+                    inboxTab = .inbox
+                }
+                if !store.decideItems.isEmpty {
+                    tabLabel(
+                        title: L10n.tr("inbox.tab.decisions"),
+                        count: store.decideItems.count,
+                        urgent: false,
+                        selected: activeTab == .decide
+                    ) {
+                        expandedItemID = nil
+                        inboxTab = .decide
+                    }
+                }
+                Spacer()
+                if let logCmd = store.config.inbox?.logCommand, !logCmd.isEmpty {
+                    Text(L10n.tr("inbox.logs"))
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(logHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                        .contentShape(Rectangle())
+                        .onHover { logHovered = $0 }
+                        .pointingHandCursor()
+                        .onTapGesture { store.openInboxLogs() }
+                        .animation(Sumi.Motion.hover, value: logHovered)
+                }
+            }
+            .padding(.horizontal, Sumi.Spacing.s2)
+            .padding(.top, 2)
+
+            if visibleItems.isEmpty {
+                Text(L10n.tr("inbox.empty"))
+                    .font(Sumi.TypeScale.caption)
+                    .foregroundStyle(Sumi.Colors.fgMuted)
+                    .padding(.horizontal, Sumi.Spacing.s2)
+                    .padding(.vertical, 6)
+            } else {
+                let shown = Array(visibleItems.prefix(24))
+                let listContent = VStack(spacing: 2) {
+                    ForEach(shown) { item in
+                        InboxRowView(
+                            item: item,
+                            isExpanded: expandedItemID == item.id,
+                            onOpen: { store.openItem(item) },
+                            onToggleExpand: {
+                                expandedItemID = (expandedItemID == item.id) ? nil : item.id
+                            },
+                            onAck: { status, note in
+                                expandedItemID = nil
+                                store.acknowledgeItem(item, status: status, note: note)
+                            }
+                        )
+                    }
+                    if visibleItems.count > shown.count,
+                       let more = store.config.inbox?.moreURL,
+                       let url = URL(string: more) {
+                        Text(L10n.tr("inbox.more", visibleItems.count - shown.count))
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(Sumi.Colors.fgMuted)
+                            .padding(.horizontal, Sumi.Spacing.s2)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .pointingHandCursor()
+                            .onTapGesture { NSWorkspace.shared.open(url) }
+                    }
+                }
+
+                if shown.count <= 3 {
+                    listContent
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        listContent
+                    }
+                    .frame(height: 340)
+                }
+            }
+        }
+        .padding(.horizontal, Sumi.Spacing.s2)
+        .padding(.vertical, Sumi.Spacing.s2)
+    }
+
+    private func tabLabel(title: String, count: Int, urgent: Bool, selected: Bool, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(Sumi.TypeScale.captionMedium)
+                .foregroundStyle(selected ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+            if count > 0 {
+                Text("\(count)")
+                    .font(Sumi.TypeScale.micro.monospacedDigit())
+                    .foregroundStyle(urgent ? Sumi.Colors.danger : (selected ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(
+                        RoundedRectangle(cornerRadius: Sumi.Radius.xs, style: .continuous)
+                            .fill(selected ? Sumi.Colors.surfaceRaised : Sumi.Colors.surfaceControl)
+                    )
+            }
+        }
+        .contentShape(Rectangle())
+        .pointingHandCursor()
+        .onTapGesture(perform: action)
+    }
+
+    private var footerBar: some View {
+        HStack(spacing: Sumi.Spacing.s3) {
+            FooterToggle(
+                icon: store.highPerformance ? "bolt.fill" : "bolt.slash",
+                label: store.highPerformance ? L10n.tr("footer.high_perf") : L10n.tr("footer.standard"),
+                active: store.highPerformance,
+                helpText: L10n.tr("footer.high_perf.help")
+            ) {
+                store.highPerformance.toggle()
+            }
+
+            FooterToggle(
+                icon: store.launchAtLogin ? "checkmark.circle.fill" : "circle",
+                label: L10n.tr("footer.autostart"),
+                active: store.launchAtLogin,
+                helpText: L10n.tr("footer.autostart.help")
+            ) {
+                store.toggleLaunchAtLogin()
+            }
+
+            Spacer()
+
+            if store.fallbackAppPath != nil {
+                FooterLink(label: store.fallbackAppLabel) {
+                    store.openFallbackApp()
+                }
+            }
+
+            FooterLink(label: L10n.tr("footer.quit")) {
+                NSApp.terminate(nil)
+            }
+        }
+        .padding(.horizontal, Sumi.Spacing.s4)
+        .padding(.vertical, 9)
+    }
+
+    private var statusColor: Color {
+        if store.isProbing { return Sumi.Colors.fgFaint }
+        return store.onLocalNetwork ? Sumi.Colors.success : Sumi.Colors.warning
+    }
+
+    private var statusText: String {
+        if store.isProbing { return L10n.tr("status.probing") }
+        return store.onLocalNetwork ? L10n.tr("status.online") : L10n.tr("status.offline")
+    }
+}
+
+private struct DeviceRowView: View {
+    let device: DeviceConfig
+    let state: ProbeResult
+    let lease: LeaseRecord?
+    let runtimeStatus: DeviceRuntimeStatus?
+    @ObservedObject var store: FleetStore
+
+    @State private var hovered = false
+    @State private var sshHovered = false
+    @State private var disconnectHovered = false
+
+    var body: some View {
+        HStack(spacing: Sumi.Spacing.s2) {
+            HStack(spacing: 10) {
+                ZStack(alignment: .bottomTrailing) {
+                    Image(systemName: device.effectiveIcon)
+                        .font(.system(size: 14.5, weight: .regular))
+                        .foregroundStyle(Sumi.Colors.fgSecondary)
+                        .frame(width: 24, height: 24)
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(Sumi.Colors.paper, lineWidth: 1.5))
+                }
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: Sumi.Spacing.inline) {
+                        Text(device.name)
+                            .font(Sumi.TypeScale.body)
+                            .foregroundStyle(Sumi.Colors.fgPrimary)
+
+                        if store.isConnected(device) {
+                            Text(L10n.tr("status.connected"))
+                                .font(Sumi.TypeScale.captionMedium)
+                                .foregroundStyle(Sumi.Colors.success)
+                        } else if let ms = state.latencyMs {
+                            Text("\(ms) ms")
+                                .font(Sumi.TypeScale.caption.monospacedDigit())
+                                .foregroundStyle(Sumi.Colors.fgMuted)
+                        } else if !state.checking {
+                            Text(store.onLocalNetwork ? L10n.tr("status.offline") : L10n.tr("status.remote"))
+                                .font(Sumi.TypeScale.caption)
+                                .foregroundStyle(Sumi.Colors.fgFaint)
+                        }
+
+                        if let lease {
+                            Text(L10n.tr("status.agent_busy"))
+                                .font(Sumi.TypeScale.micro)
+                                .foregroundStyle(Sumi.Colors.warning)
+                                .help(leaseTooltip(lease))
+                        } else if let busy = runtimeStatus?.busyLabel, !busy.isEmpty {
+                            Text(busy)
+                                .font(Sumi.TypeScale.micro)
+                                .foregroundStyle(Sumi.Colors.warning)
+                        }
+                    }
+
+                    Text(device.subtitle)
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgMuted)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+            }
+            .contentShape(Rectangle())
+            .pointingHandCursor()
+            .onTapGesture { store.activateOrConnect(device) }
+            .help(rowHelpText)
+
+            HStack(spacing: 4) {
+                if store.isConnected(device) {
+                    Text(L10n.tr("device.disconnect"))
+                        .font(Sumi.TypeScale.captionMedium)
+                        .foregroundStyle(Sumi.Colors.danger)
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                        .background(
+                            Capsule()
+                                .fill(disconnectHovered ? Sumi.Colors.surfaceRaised : Sumi.Colors.surfaceControl)
+                        )
+                        .contentShape(Capsule())
+                        .onHover { disconnectHovered = $0 }
+                        .pointingHandCursor()
+                        .onTapGesture { store.disconnectDevice(device) }
+                        .animation(Sumi.Motion.hover, value: disconnectHovered)
+                        .help(L10n.tr("device.disconnect.help"))
+                }
+
+                if device.remote.kind != .sshOnly {
+                    Button {
+                        store.openSSH(device)
+                    } label: {
+                        Image(systemName: "terminal")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(sshHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(sshHovered ? Sumi.Colors.surfaceRaised : .clear))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { sshHovered = $0 }
+                    .pointingHandCursor()
+                    .animation(Sumi.Motion.hover, value: sshHovered)
+                    .help(L10n.tr("device.ssh.help", device.name))
+                }
+            }
+        }
+        .padding(.horizontal, Sumi.Spacing.s2)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                .fill(hovered ? Sumi.Colors.surfaceControl : .clear)
+        )
+        .onHover { hovered = $0 }
+        .animation(Sumi.Motion.hover, value: hovered)
+    }
+
+    private var dotColor: Color {
+        if state.checking { return Sumi.Colors.fgFaint }
+        return state.isOnline ? Sumi.Colors.success : Sumi.Colors.fgFaint
+    }
+
+    private func leaseTooltip(_ lease: LeaseRecord) -> String {
+        let mins = max(1, lease.remainingSeconds() / 60)
+        return L10n.tr("device.lease.help", lease.holder, mins, lease.reason)
+    }
+
+    private var rowHelpText: String {
+        let host = state.reachableHost.map { " (\($0))" } ?? ""
+        if store.isConnected(device) { return L10n.tr("device.focus.help", device.name, host) }
+        switch device.remote.kind {
+        case .macScreen: return L10n.tr("device.screen.help", device.name, host)
+        case .windowsRDP:
+            let hint = device.remote.rdpHint.map { " · \($0)" } ?? ""
+            return L10n.tr("device.rdp.help", device.name, host, hint)
+        case .sshOnly: return L10n.tr("device.ssh.help", device.name)
+        }
+    }
+}
+
+private struct InboxRowView: View {
+    let item: InboxItem
+    let isExpanded: Bool
+    let onOpen: () -> Void
+    let onToggleExpand: () -> Void
+    let onAck: (InboxStatus, String) -> Void
+
+    @State private var hovered = false
+    @State private var trailingHovered = false
+    @State private var noteText = ""
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
+                HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 5.5, height: 5.5)
+                        .padding(.top, 6)
+
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        Text(item.title)
+                            .font(Sumi.TypeScale.footnote)
+                            .foregroundStyle(item.status == .inProgress ? Sumi.Colors.fgSecondary : Sumi.Colors.fgPrimary)
+                            .lineLimit(isExpanded ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+
+                        if !metaLine.isEmpty || item.status == .inProgress {
+                            HStack(spacing: 4) {
+                                if item.status == .inProgress {
+                                    Text(L10n.tr("inbox.in_progress"))
+                                        .font(Sumi.TypeScale.micro)
+                                        .foregroundStyle(Sumi.Colors.success)
+                                    if !metaLine.isEmpty {
+                                        Text("·")
+                                            .font(Sumi.TypeScale.caption)
+                                            .foregroundStyle(Sumi.Colors.fgFaint)
+                                    }
+                                }
+                                if !metaLine.isEmpty {
+                                    Text(metaLine)
+                                        .font(Sumi.TypeScale.caption)
+                                        .foregroundStyle(Sumi.Colors.fgMuted)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+                .pointingHandCursor()
+                .onTapGesture(perform: onToggleExpand)
+                .help(isExpanded ? L10n.tr("inbox.collapse.help") : L10n.tr("inbox.expand.help"))
+
+                if isExpanded {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(trailingHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(trailingHovered ? Sumi.Colors.surfaceRaised : .clear))
+                        .contentShape(Circle())
+                        .onHover { trailingHovered = $0 }
+                        .pointingHandCursor()
+                        .onTapGesture(perform: onToggleExpand)
+                        .help(L10n.tr("inbox.collapse.help"))
+                } else if item.source == "decide_cli" {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(trailingHovered ? Sumi.Colors.success : Sumi.Colors.fgMuted)
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(trailingHovered ? Sumi.Colors.successSoft : Sumi.Colors.surfaceControl))
+                        .contentShape(Circle())
+                        .onHover { trailingHovered = $0 }
+                        .pointingHandCursor()
+                        .onTapGesture { onAck(.drop, L10n.tr("inbox.action.dismiss")) }
+                        .help(L10n.tr("inbox.quick_dismiss.help"))
+                } else if item.destinationURL != nil {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(trailingHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(trailingHovered ? Sumi.Colors.surfaceRaised : .clear))
+                        .contentShape(Circle())
+                        .onHover { trailingHovered = $0 }
+                        .pointingHandCursor()
+                        .onTapGesture(perform: onOpen)
+                        .help(item.url ?? L10n.tr("inbox.open_link.help"))
+                }
+            }
+            .padding(.horizontal, Sumi.Spacing.s2)
+            .padding(.vertical, 8)
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    Rectangle()
+                        .fill(Sumi.Colors.hairline)
+                        .frame(height: 0.5)
+
+                    if !item.summary.isEmpty {
+                        Text(item.summary)
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(Sumi.Colors.fgSecondary)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    TextField(
+                        "",
+                        text: $noteText,
+                        prompt: Text(L10n.tr("inbox.note.placeholder"))
+                            .foregroundStyle(Sumi.Colors.fgMuted),
+                        axis: .vertical
+                    )
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Sumi.Colors.fgPrimary)
+                    .lineSpacing(2.5)
+                    .lineLimit(2...4)
+                    .focused($fieldFocused)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                            .fill(Sumi.Colors.raised)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                            .strokeBorder(Sumi.Colors.fieldBorder, lineWidth: 0.5)
+                    )
+
+                    HStack(spacing: Sumi.Spacing.inline) {
+                        if item.source == "decide_cli" {
+                            SumiPillButton(title: L10n.tr("inbox.action.dismiss"), role: .cardNeutral) {
+                                onAck(.drop, noteText.isEmpty ? L10n.tr("inbox.action.dismiss") : noteText)
+                            }
+                            Spacer(minLength: 0)
+                            SumiPillButton(title: L10n.tr("inbox.action.approve"), role: .success) {
+                                onAck(.done, noteText.isEmpty ? L10n.tr("inbox.action.approve") : noteText)
+                            }
+                            if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                SumiPillButton(title: L10n.tr("inbox.action.decide"), role: .commit) {
+                                    onAck(.decide, noteText)
+                                }
+                            }
+                        } else {
+                            if item.destinationURL != nil {
+                                SumiPillButton(title: L10n.tr("inbox.action.open"), role: .cardNeutral) { onOpen() }
+                            }
+                            SumiPillButton(title: L10n.tr("inbox.action.in_progress"), role: .cardNeutral) {
+                                onAck(.inProgress, noteText)
+                            }
+                            Spacer(minLength: 0)
+                            SumiPillButton(title: L10n.tr("inbox.action.done"), role: .success) {
+                                onAck(.done, noteText)
+                            }
+                            if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                SumiPillButton(title: L10n.tr("inbox.action.send"), role: .commit) {
+                                    onAck(.decide, noteText)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.leading, 21.5)
+                .padding(.trailing, 10)
+                .padding(.bottom, 10)
+                .onAppear {
+                    if noteText.isEmpty && !item.note.isEmpty { noteText = item.note }
+                    NSApp.activate(ignoringOtherApps: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        fieldFocused = true
+                    }
+                }
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: isExpanded ? 10 : Sumi.Radius.sm, style: .continuous)
+                .fill(isExpanded ? Sumi.Colors.drawerGround : (hovered ? Sumi.Colors.surfaceControl : .clear))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: isExpanded ? 10 : Sumi.Radius.sm, style: .continuous)
+                .strokeBorder(isExpanded ? Sumi.Colors.hairline : .clear, lineWidth: 0.5)
+        )
+        .onHover { hovered = $0 }
+        .animation(Sumi.Motion.hover, value: hovered)
+    }
+
+    private var dotColor: Color {
+        if item.status == .inProgress { return Sumi.Colors.success }
+        return item.tier == .act ? Sumi.Colors.danger : Sumi.Colors.warning
+    }
+
+    private var metaLine: String {
+        if !item.note.isEmpty && !item.detail.isEmpty {
+            return "\(item.note) · \(item.detail)"
+        }
+        return item.note.isEmpty ? item.detail : item.note
+    }
+}
