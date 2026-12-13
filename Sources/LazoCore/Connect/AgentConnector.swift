@@ -31,7 +31,7 @@ public enum AgentConnector {
 
         public init(
             dryRun: Bool = false,
-            skillOnly: Bool = false,
+            skillOnly: Bool = true,
             lazoExecutable: String = AgentConnector.defaultExecutablePath(),
             homeDir: URL = FileManager.default.homeDirectoryForCurrentUser
         ) {

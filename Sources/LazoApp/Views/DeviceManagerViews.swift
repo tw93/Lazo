@@ -176,6 +176,7 @@ struct DeviceFormView: View {
     @State private var kind: RemoteKind
     @State private var username: String
     @State private var subtitle: String
+    @State private var constraints: String
     @FocusState private var nameFocused: Bool
 
     init(
@@ -193,6 +194,7 @@ struct DeviceFormView: View {
         _kind = State(initialValue: editing?.remote.kind ?? .macScreen)
         _username = State(initialValue: editing?.remote.username ?? editing?.ssh?.user ?? NSUserName())
         _subtitle = State(initialValue: editing?.subtitle ?? "")
+        _constraints = State(initialValue: editing?.constraints ?? "")
     }
 
     private var canSave: Bool {
@@ -217,6 +219,7 @@ struct DeviceFormView: View {
             formField(L10n.tr("form.host"), text: $address, placeholder: "192.0.2.20 / mac-mini.local")
             formField(L10n.tr("form.user"), text: $username, placeholder: NSUserName())
             formField(L10n.tr("form.subtitle"), text: $subtitle, placeholder: L10n.tr("form.subtitle_placeholder"))
+            formField(L10n.tr("form.constraints"), text: $constraints, placeholder: L10n.tr("form.constraints_placeholder"))
 
             HStack(spacing: Sumi.Spacing.inline) {
                 if let onDelete {
@@ -290,6 +293,7 @@ struct DeviceFormView: View {
         let cleanAddr = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanSub = subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanConstraints = constraints.trimmingCharacters(in: .whitespacesAndNewlines)
         let defaultSub: String = {
             switch kind {
             case .macScreen: return "macOS · Screen Sharing"
@@ -325,6 +329,10 @@ struct DeviceFormView: View {
             icon: editing?.icon ?? DeviceDiscovery.inferIcon(name: cleanName, kind: kind),
             hosts: hosts,
             leaseNames: editing?.leaseNames,
+            leaseGroup: editing?.leaseGroup,
+            capabilities: editing?.capabilities ?? (kind == .macScreen ? ["macos", "screen-sharing"] : (kind == .windowsRDP ? ["windows", "rdp"] : ["ssh"])),
+            constraints: cleanConstraints.isEmpty ? nil : cleanConstraints,
+            macAddress: editing?.macAddress,
             remote: remote,
             ssh: ssh,
             verify: editing?.verify,

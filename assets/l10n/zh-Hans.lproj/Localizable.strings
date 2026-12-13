@@ -26,6 +26,8 @@
 "form.user" = "用户";
 "form.subtitle" = "备注";
 "form.subtitle_placeholder" = "可选，例如 M4 · CI";
+"form.constraints" = "约束";
+"form.constraints_placeholder" = "可选，给 Agent 的红线说明";
 "form.delete" = "移除";
 "form.cancel" = "取消";
 "form.save" = "保存";

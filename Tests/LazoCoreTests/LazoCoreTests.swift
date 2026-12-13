@@ -237,11 +237,13 @@ final class LazoCoreTests: XCTestCase {
     func testFourSourceDiscoveryParsersSlugAndIcons() {
         let arp = """
         ? (192.0.2.1) at aa:bb:cc:dd:ee:01 on en0 ifscope [ethernet]
-        ? (192.0.2.20) at aa:bb:cc:dd:ee:02 on en0 ifscope [ethernet]
+        ? (192.0.2.20) at a:b:cc:0:ee:2 on en0 ifscope [ethernet]
         ? (192.0.2.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]
         ? (198.51.100.30) at (incomplete) on en0 ifscope [ethernet]
         ? (224.0.0.251) at 01:00:5e:00:00:fb on en0 ifscope [ethernet]
         """
+        let arpEntries = DeviceDiscovery.parseARPEntries(arp)
+        XCTAssertEqual(arpEntries, ["192.0.2.20": "0a:0b:cc:00:ee:02"])
         XCTAssertEqual(DeviceDiscovery.parseARPOutput(arp), ["192.0.2.20"])
 
         let sshCfg = """
@@ -279,6 +281,12 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertEqual(merged.count, 1)
         XCTAssertEqual(merged[0].sshTarget, "mini-alias")
         XCTAssertEqual(merged[0].secondaryAddress, "mini.local")
+
+        var withMac = merged[0]
+        withMac.macAddress = "0a:0b:cc:00:ee:02"
+        let devCfg = DeviceDiscovery.makeDeviceConfig(from: withMac, defaultUsername: "alice")
+        XCTAssertEqual(devCfg.macAddress, "0a:0b:cc:00:ee:02")
+        XCTAssertEqual(devCfg.capabilities, ["macos", "screen-sharing"])
     }
 
     func testLeaseGroupMutexCapabilitiesAndGuide() throws {
@@ -385,6 +393,8 @@ final class LazoCoreTests: XCTestCase {
     }
 
     func testAgentConnectorMergersAreIdempotent() throws {
+        XCTAssertTrue(AgentConnector.Options().skillOnly)
+
         let initialJSON = Data("{\"mcpServers\":{\"other\":{\"command\":\"/bin/echo\"}}}\n".utf8)
         let (merged1, changed1) = try AgentConnector.mergeMCPJSON(existing: initialJSON, executable: "/usr/local/bin/lazo")
         XCTAssertTrue(changed1)

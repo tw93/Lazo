@@ -37,14 +37,15 @@ open /Applications/Lazo.app
 
 **配合 AI Coding Agent 使用**
 
-执行一次 `lazo connect`，自动探测本机已安装的 Claude Code、Codex、Antigravity 和 Cursor，一键写入 Lazo 技能以及按需启动的 stdio MCP 服务（`lazo mcp`，无后台常驻进程）：
+执行一次 `lazo connect`，自动探测本机已安装的 Claude Code、Codex、Antigravity 和 Cursor，一键写入 Lazo 技能（默认走轻量的 CLI + Skill，不给每轮对话增加常驻 MCP 上下文负担）：
 
 ```bash
-lazo connect --dry-run    # 先预览将写入哪些 Agent 配置
-lazo connect              # 一键注册 Skill + MCP
+lazo connect --dry-run    # 先预览将写入哪些 Agent
+lazo connect              # 一键安装 Skill
+lazo connect --with-mcp   # 可选：同时注册按需 stdio MCP（适合无终端的纯对话客户端）
 ```
 
-也可以仅通过 `npx skills add tw93/Lazo -a claude-code codex cursor -g -y` 安装技能。
+也可以通过 `npx skills add tw93/Lazo -a claude-code codex cursor -g -y` 安装。
 
 ## 特性
 
@@ -52,7 +53,7 @@ lazo connect              # 一键注册 Skill + MCP
 - **被控机零安装**：纯 SSH、原生 Screen Sharing、RDP、Bonjour 和 Tailscale，不在远程机器上塞任何 agent 或守护进程
 - **常驻 0.0% CPU**：仅在点开菜单栏或执行 `lazo status` 时做短 TCP 探测，本地状态变更完全靠内核文件监听（`DispatchSource`）驱动
 - **设备能力标签、红线约束与互斥组**：支持给每台机配置 `capabilities`、一句话 `constraints` 与共享 `lease_group`（例如 8GB 笔记本上 Windows 构建与 Linux VM 共享同一把互斥锁），通过 `lazo guide` 一次性喂给 Agent
-- **一行接入各家 Agent**：`lazo connect` 自动向 Claude Code、Codex、Antigravity、Cursor 注册技能与按需启动的 `lazo mcp`（stdio MCP）
+- **一行接入各家 Agent**：`lazo connect` 默认只向 Claude Code、Codex、Antigravity、Cursor 写入轻量技能，零每轮 MCP 上下文税（无终端客户端可加 `--with-mcp` 按需启用 `lazo mcp`）
 - **跨 Agent 设备租约锁**：基于 POSIX `flock` 的独占锁（`lazo lease`），自带 TTL 过期清理，被其他会话占用时返回退出码 `3`，避免多个并发 Agent 同时踩坏同一台测试机
 - **免污染远程构建、唤醒与断点续传**：`lazo run <id> -- <cmd>` 同步 `git bundle` 快照并退出清场；`lazo wake <id>` 通过 WOL / Bonjour 唤醒休眠机器；`lazo push` / `lazo pull` 封装 `rsync --partial` 断流自动重试
 - **统一操作流水账**：所有租约、远程执行、唤醒与传输自动记入 `~/.local/state/lazo/history.jsonl`，运行 `lazo history` 一眼看清各台机器跑过什么
@@ -65,7 +66,7 @@ lazo connect              # 一键注册 Skill + MCP
 lazo init [--force]                             # 扫描局域网、Tailscale 与 ~/.ssh/config 生成配置
 lazo status [--json]                            # 查看各设备连通性、能力标签、约束与当前租约
 lazo guide                                      # 输出 Agent 可直接读取的实时机群名册与规则
-lazo connect [--dry-run] [--skill-only]         # 一键向本机 Claude/Codex/Antigravity/Cursor 注册 Skill 与 MCP
+lazo connect [--dry-run] [--with-mcp]           # 一键向本机 Claude/Codex/Antigravity/Cursor 安装 Skill（可选 MCP）
 lazo mcp                                        # 按需启动 stdio MCP 服务（无后台常驻进程）
 lazo open <id> [--rfb|--high-perf]              # 打开原生屏幕共享、Windows RDP 或 SSH 终端
 lazo ssh <id> [-- <cmd...>]                     # 打开交互式 SSH 或直接执行远端命令

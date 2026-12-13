@@ -15,6 +15,7 @@ public struct DiscoveredHost: Sendable, Equatable, Identifiable {
     public var usernameHint: String?
     public var sshTarget: String?
     public var sshPort: UInt16?
+    public var macAddress: String?
 
     public init(
         id: String,
@@ -26,7 +27,8 @@ public struct DiscoveredHost: Sendable, Equatable, Identifiable {
         osHint: String? = nil,
         usernameHint: String? = nil,
         sshTarget: String? = nil,
-        sshPort: UInt16? = nil
+        sshPort: UInt16? = nil,
+        macAddress: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -38,6 +40,7 @@ public struct DiscoveredHost: Sendable, Equatable, Identifiable {
         self.usernameHint = usernameHint
         self.sshTarget = sshTarget
         self.sshPort = sshPort
+        self.macAddress = macAddress
     }
 
     public var allAddresses: [String] {
@@ -60,9 +63,18 @@ public enum DeviceDiscovery {
         let sList = await sshHosts
 
         let knownIPs = Set(bList.flatMap(\.allAddresses) + tList.flatMap(\.allAddresses))
-        let arpList = await discoverARPNeighbors(excludingIPs: knownIPs)
+        let arpTable = await readARPTable()
+        let arpList = await discoverARPNeighbors(from: arpTable, excludingIPs: knownIPs)
 
-        return merge(bonjour: bList, arp: arpList, tailscale: tList, sshConfig: sList)
+        let enrichedBonjour = bList.map { h -> DiscoveredHost in
+            var copy = h
+            if copy.macAddress == nil, let mac = arpTable[h.address] {
+                copy.macAddress = mac
+            }
+            return copy
+        }
+
+        return merge(bonjour: enrichedBonjour, arp: arpList, tailscale: tList, sshConfig: sList)
     }
 
     // MARK: - 1. Bonjour with real mDNS host + IPv4 resolution
@@ -235,10 +247,9 @@ public enum DeviceDiscovery {
         return nil
     }
 
-    // MARK: - 2. ARP LAN neighbor fast probe (catches Windows RDP & Linux SSH)
+    // MARK: - 2. ARP LAN neighbor fast probe (catches Windows RDP & Linux SSH + MAC addresses for WOL)
 
-    public static func discoverARPNeighbors(excludingIPs: Set<String>) async -> [DiscoveredHost] {
-        let localIPs = localIPv4Addresses()
+    private static func readARPTable() async -> [String: String] {
         let rawText: String = await Task.detached(priority: .utility) {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/sbin/arp")
@@ -248,20 +259,36 @@ public enum DeviceDiscovery {
             proc.standardError = FileHandle.nullDevice
             do {
                 try proc.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 proc.waitUntilExit()
-                return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                return String(data: data, encoding: .utf8) ?? ""
             } catch {
                 return ""
             }
         }.value
+        return parseARPEntries(rawText)
+    }
 
-        let candidates = parseARPOutput(rawText).filter { ip in
+    public static func discoverARPNeighbors(
+        from arpTable: [String: String]? = nil,
+        excludingIPs: Set<String>
+    ) async -> [DiscoveredHost] {
+        let localIPs = localIPv4Addresses()
+        let table: [String: String]
+        if let arpTable {
+            table = arpTable
+        } else {
+            table = await readARPTable()
+        }
+
+        let candidates = table.keys.sorted().filter { ip in
             !excludingIPs.contains(ip) && !localIPs.contains(ip)
         }
         guard !candidates.isEmpty else { return [] }
 
         return await withTaskGroup(of: DiscoveredHost?.self) { group in
             for ip in candidates.prefix(40) {
+                let mac = table[ip]
                 group.addTask {
                     async let rdp = TCPProber.tcpConnectMs(host: ip, port: 3389, timeout: 0.35)
                     async let vnc = TCPProber.tcpConnectMs(host: ip, port: 5900, timeout: 0.35)
@@ -296,7 +323,8 @@ public enum DeviceDiscovery {
                         address: ip,
                         source: "lan",
                         services: services,
-                        osHint: osHint
+                        osHint: osHint,
+                        macAddress: mac
                     )
                 }
             }
@@ -309,8 +337,12 @@ public enum DeviceDiscovery {
     }
 
     public static func parseARPOutput(_ text: String) -> [String] {
-        var ips: [String] = []
-        var seen = Set<String>()
+        parseARPEntries(text).keys.sorted()
+    }
+
+    /// Parses `arp -an` lines into `[ipv4: normalizedMAC]` (e.g. `00:1a:2b:3c:4d:5e`).
+    public static func parseARPEntries(_ text: String) -> [String: String] {
+        var entries: [String: String] = [:]
         for line in text.split(separator: "\n") {
             let s = String(line)
             if s.contains("(incomplete)") || s.contains("ff:ff:ff:ff:ff:ff") { continue }
@@ -323,11 +355,24 @@ public enum DeviceDiscovery {
             // Skip multicast (224-239), broadcast (.255), link-local (169.254), loopback (127), router (.1)
             if parts[0] >= 224 || parts[0] == 127 || (parts[0] == 169 && parts[1] == 254) { continue }
             if parts[3] == 255 || parts[3] == 0 || parts[3] == 1 { continue }
-            if seen.insert(ip).inserted {
-                ips.append(ip)
+
+            var mac = ""
+            if let atRange = s.range(of: " at ") {
+                let afterAt = s[atRange.upperBound...]
+                let token = afterAt.split(separator: " ", maxSplits: 1).first.map(String.init) ?? ""
+                let octets = token.split(separator: ":")
+                if octets.count == 6 {
+                    let bytes = octets.compactMap { UInt8($0, radix: 16) }
+                    if bytes.count == 6 {
+                        mac = bytes.map { String(format: "%02x", $0) }.joined(separator: ":")
+                    }
+                }
+            }
+            if entries[ip] == nil || !mac.isEmpty {
+                entries[ip] = mac
             }
         }
-        return ips
+        return entries
     }
 
     private static func reverseDNS(ip: String) -> String? {
@@ -506,6 +551,9 @@ public enum DeviceDiscovery {
                 if out[idx].usernameHint == nil { out[idx].usernameHint = incoming.usernameHint }
                 if out[idx].sshTarget == nil { out[idx].sshTarget = incoming.sshTarget }
                 if out[idx].sshPort == nil { out[idx].sshPort = incoming.sshPort }
+                if out[idx].macAddress == nil, let mac = incoming.macAddress, !mac.isEmpty {
+                    out[idx].macAddress = mac
+                }
                 if out[idx].secondaryAddress == nil, incoming.address != out[idx].address {
                     out[idx].secondaryAddress = incoming.address
                 }
@@ -555,12 +603,26 @@ public enum DeviceDiscovery {
         }
 
         let user = host.usernameHint ?? defaultUsername
+        var defaultCaps: [String] = {
+            switch kind {
+            case .macScreen: return ["macos", "screen-sharing"]
+            case .windowsRDP: return ["windows", "rdp"]
+            case .sshOnly: return ["ssh"]
+            }
+        }()
+        if host.source == "tailscale" && !defaultCaps.contains("tailscale") {
+            defaultCaps.append("tailscale")
+        }
+        let mac: String? = (host.macAddress?.isEmpty == false) ? host.macAddress : nil
+
         return DeviceConfig(
             id: id ?? host.id,
             name: host.name,
             subtitle: subtitle,
             icon: icon,
             hosts: endpoints,
+            capabilities: defaultCaps,
+            macAddress: mac,
             remote: RemoteConfig(
                 kind: kind,
                 username: user,

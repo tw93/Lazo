@@ -37,14 +37,15 @@ open /Applications/Lazo.app
 
 **With an AI coding agent**
 
-Run `lazo connect` once to auto-detect Claude Code, Codex, Antigravity, and Cursor on your Mac and register the Lazo skill plus its on-demand stdio MCP server (`lazo mcp`, zero background daemon):
+Run `lazo connect` once to auto-detect Claude Code, Codex, Antigravity, and Cursor on your Mac and install the Lazo skill (CLI-first, zero permanent MCP prompt overhead):
 
 ```bash
-lazo connect --dry-run    # Preview what will be registered
-lazo connect              # Register Skill + MCP across detected agents
+lazo connect --dry-run    # Preview what will be installed
+lazo connect              # Install Skill across detected agents
+lazo connect --with-mcp   # Optional: also register on-demand stdio MCP (for shell-less clients)
 ```
 
-Or install only the skill via `npx skills add tw93/Lazo -a claude-code codex cursor -g -y`.
+Or install via `npx skills add tw93/Lazo -a claude-code codex cursor -g -y`.
 
 ## Features
 
@@ -52,7 +53,7 @@ Or install only the skill via `npx skills add tw93/Lazo -a claude-code codex cur
 - **Zero remote daemon**: Pure SSH, Apple Screen Sharing, RDP, Bonjour, and Tailscale. Nothing to install or maintain on remote machines
 - **0.0% idle CPU**: Probes TCP only when you open the popover or run `lazo status`, and reacts to local lease or inbox updates via kernel file watchers (`DispatchSource`)
 - **Fleet capabilities, constraints, and mutex groups**: Tag each machine with `capabilities`, one-line `constraints`, and a shared `lease_group` (for example, keeping a Windows host and its Linux VM mutually exclusive on an 8GB laptop), exposed directly via `lazo guide` and `lazo status --json`
-- **One-command agent integration**: `lazo connect` auto-registers the Lazo skill and on-demand stdio MCP server (`lazo mcp`) with Claude Code, Codex, Antigravity, and Cursor
+- **One-command agent integration**: `lazo connect` installs the Lazo skill across Claude Code, Codex, Antigravity, and Cursor with zero per-turn MCP token overhead (pass `--with-mcp` only if a client needs stdio MCP)
 - **Cross-agent device leases**: `flock`-backed exclusive locks (`lazo lease`) with TTL auto-expiry and exit code `3` on conflict, so concurrent coding agents do not collide on the same build or test machine
 - **Clean remote runs, wake, and resumable transfers**: `lazo run <id> -- <cmd>` ships `HEAD` plus local uncommitted changes via `git bundle` and cleans up on exit; `lazo wake <id>` wakes sleeping machines via WOL / Bonjour; `lazo push` / `lazo pull` wrap `rsync --partial` with automatic retries
 - **Shared fleet worklog**: Every lease, remote run, wake, and file transfer logs to `~/.local/state/lazo/history.jsonl`, readable via `lazo history`
@@ -65,7 +66,7 @@ Or install only the skill via `npx skills add tw93/Lazo -a claude-code codex cur
 lazo init [--force]                             # Discover LAN + Tailscale + SSH hosts -> config.json
 lazo status [--json]                            # Probe devices, capabilities, constraints, and leases
 lazo guide                                      # Print agent-ready fleet roster, constraints, and rules
-lazo connect [--dry-run] [--skill-only]         # Register Skill + stdio MCP with local coding agents
+lazo connect [--dry-run] [--with-mcp]           # Install Skill for local coding agents (+ optional stdio MCP)
 lazo mcp                                        # Run on-demand stdio MCP server (no background daemon)
 lazo open <id> [--rfb|--high-perf]              # Open Screen Sharing, RDP, or SSH terminal
 lazo ssh <id> [-- <cmd...>]                     # Open interactive SSH or execute a remote command

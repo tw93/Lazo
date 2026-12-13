@@ -556,8 +556,8 @@ struct LazoCLI {
 
     private static func runConnect(args: [String]) -> Int32 {
         let dryRun = args.contains("--dry-run")
-        let skillOnly = args.contains("--skill-only") || args.contains("--no-mcp")
-        let results = AgentConnector.connectAll(options: AgentConnector.Options(dryRun: dryRun, skillOnly: skillOnly))
+        let withMCP = args.contains("--with-mcp")
+        let results = AgentConnector.connectAll(options: AgentConnector.Options(dryRun: dryRun, skillOnly: !withMCP))
         let detected = results.filter(\.detected)
         if detected.isEmpty {
             print("No supported AI coding agents detected (Claude Code, Codex, Antigravity, Cursor).")
@@ -568,6 +568,9 @@ struct LazoCLI {
             let skillNote = r.skillPath.map { "skill=\($0)" } ?? ""
             let mcpNote = r.mcpDetail.map { " | mcp: \($0)" } ?? ""
             print("  - \(r.agent): \(skillNote)\(mcpNote)")
+        }
+        if !withMCP {
+            print("Tip: CLI + Skill has zero prompt overhead. Pass --with-mcp only if a client has no shell tool.")
         }
         return 0
     }
@@ -765,7 +768,7 @@ struct LazoCLI {
           lazo init [--force] [--timeout 2.5]             Discover LAN/Tailscale/SSH hosts & create config.json
           lazo status [--json]                            Probe devices, capabilities, constraints, and leases
           lazo guide                                      Print agent-ready fleet roster, constraints, and rules
-          lazo connect [--dry-run] [--skill-only]         Register Lazo Skill & MCP with Claude/Codex/Antigravity/Cursor
+          lazo connect [--dry-run] [--with-mcp]           Install Lazo Skill for Claude/Codex/Antigravity/Cursor (+ optional MCP)
           lazo mcp                                        Run on-demand stdio MCP server for coding agents
           lazo open <id> [--rfb|--high-perf]              Open native Screen Sharing, RDP, or SSH terminal
           lazo ssh <id> [-- <command...>]                 Open SSH in terminal or run a remote command

@@ -26,6 +26,8 @@
 "form.user" = "User";
 "form.subtitle" = "Note";
 "form.subtitle_placeholder" = "Optional subtitle";
+"form.constraints" = "Rule";
+"form.constraints_placeholder" = "Optional constraint for agents";
 "form.delete" = "Remove";
 "form.cancel" = "Cancel";
 "form.save" = "Save";
