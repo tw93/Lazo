@@ -10,9 +10,7 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Privacy guard
-        run: make check-privacy
-      - name: Run tests
-        run: swift test
+      - name: Check privacy, l10n, and tests
+        run: make check
       - name: Release build
         run: swift build -c release

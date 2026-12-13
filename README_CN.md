@@ -13,6 +13,8 @@
   <a href="https://x.com/HiTw93"><img src="https://img.shields.io/badge/follow-Tw93-red?style=flat-square&logo=x" alt="Twitter"></a>
 </div>
 
+> 🚧 Lazo 目前还在持续建设中，边自用边公开迭代。现阶段暂未提供预编译 DMG 和 Homebrew 安装包，想提前试用的同学可以先通过 `make install` 从源码编译安装。
+
 ## 缘起
 
 Lazo 在西班牙语里是“绳结、套索”的意思。它把你主力 Mac 与手边的其他机器（Mac mini、测试 Mac、Windows 电脑、Linux 主机）直接系在菜单栏和命令行里，不装远程守护进程，不走云端中继，也不在后台空转。

@@ -13,6 +13,8 @@
   <a href="https://x.com/HiTw93"><img src="https://img.shields.io/badge/follow-Tw93-red?style=flat-square&logo=x" alt="Twitter"></a>
 </div>
 
+> 🚧 Lazo is under active construction and currently iterated in the open from daily use. Prebuilt DMGs and Homebrew Cask will follow once the core settles; for now, build from source with `make install`.
+
 ## Why
 
 Lazo means "loop" or "tether" in Spanish. It links your main Mac to the other machines in your lab (Mac mini, test Mac, Windows PC, Linux box) directly from the menu bar and terminal, with no remote daemon, no cloud relay, and no background polling.

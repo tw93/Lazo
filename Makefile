@@ -1,4 +1,4 @@
-.PHONY: build test check-privacy app install clean
+.PHONY: build test check check-privacy app install clean
 
 CONFIG ?= release
 APP_DEST ?= /Applications/Lazo.app
@@ -8,6 +8,10 @@ build:
 	swift build -c $(CONFIG)
 
 test:
+	swift test
+
+check: check-privacy
+	plutil -lint assets/l10n/*.lproj/Localizable.strings
 	swift test
 
 check-privacy:
