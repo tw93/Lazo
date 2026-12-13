@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="${1:-$ROOT/dist/Lazo.app}"
 CONFIG="${2:-release}"
-VERSION="${LAZO_VERSION:-0.1.0}"
-BUILD_NUM="${LAZO_BUILD:-1}"
+VERSION="${LAZO_VERSION:-0.2.0}"
+BUILD_NUM="${LAZO_BUILD:-2}"
 
 cd "$ROOT"
 swift build -c "$CONFIG"

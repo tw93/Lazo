@@ -37,34 +37,47 @@ open /Applications/Lazo.app
 
 **配合 AI Coding Agent 使用**
 
-安装 Lazo 技能后，Claude Code、Codex、Cursor 等 Agent 在操作共享机器前会自动检查在线状态、遵守设备租约锁，并用干净的远程快照跑构建测试：
+执行一次 `lazo connect`，自动探测本机已安装的 Claude Code、Codex、Antigravity 和 Cursor，一键写入 Lazo 技能以及按需启动的 stdio MCP 服务（`lazo mcp`，无后台常驻进程）：
 
 ```bash
-npx skills add tw93/Lazo -a claude-code codex cursor -g -y
+lazo connect --dry-run    # 先预览将写入哪些 Agent 配置
+lazo connect              # 一键注册 Skill + MCP
 ```
+
+也可以仅通过 `npx skills add tw93/Lazo -a claude-code codex cursor -g -y` 安装技能。
 
 ## 特性
 
 - **一键原生远程桌面**：支持 Apple 60fps 高性能屏幕共享（同时连两台 Mac 时可一键切到标准 RFB 避免花屏）、HiDPI Windows RDP，以及自动拉起本机终端的 SSH
 - **被控机零安装**：纯 SSH、原生 Screen Sharing、RDP、Bonjour 和 Tailscale，不在远程机器上塞任何 agent 或守护进程
 - **常驻 0.0% CPU**：仅在点开菜单栏或执行 `lazo status` 时做短 TCP 探测，本地状态变更完全靠内核文件监听（`DispatchSource`）驱动
+- **设备能力标签、红线约束与互斥组**：支持给每台机配置 `capabilities`、一句话 `constraints` 与共享 `lease_group`（例如 8GB 笔记本上 Windows 构建与 Linux VM 共享同一把互斥锁），通过 `lazo guide` 一次性喂给 Agent
+- **一行接入各家 Agent**：`lazo connect` 自动向 Claude Code、Codex、Antigravity、Cursor 注册技能与按需启动的 `lazo mcp`（stdio MCP）
 - **跨 Agent 设备租约锁**：基于 POSIX `flock` 的独占锁（`lazo lease`），自带 TTL 过期清理，被其他会话占用时返回退出码 `3`，避免多个并发 Agent 同时踩坏同一台测试机
-- **免污染远程构建**：`lazo run <id> -- <cmd>` 自动用 `git bundle` 打包 `HEAD` 和本地未提交改动，传到远端临时目录执行并实时流式输出，退出即清场
+- **免污染远程构建、唤醒与断点续传**：`lazo run <id> -- <cmd>` 同步 `git bundle` 快照并退出清场；`lazo wake <id>` 通过 WOL / Bonjour 唤醒休眠机器；`lazo push` / `lazo pull` 封装 `rsync --partial` 断流自动重试
+- **统一操作流水账**：所有租约、远程执行、唤醒与传输自动记入 `~/.local/state/lazo/history.jsonl`，运行 `lazo history` 一眼看清各台机器跑过什么
 - **终端自动适配**：开箱自动识别 Kaku、Ghostty、WezTerm、iTerm2 与系统 Terminal
 - **可选待办收件箱钩子**：未配置时界面完全隐藏，保持纯设备列表；配置外部脚本后可在菜单栏直接查看、批注并支持断网离线重试队列
 
 ## 命令行指南
 
 ```bash
-lazo init [--force]                             # 扫描局域网与 Tailscale 并生成 ~/.config/lazo/config.json
-lazo status [--json]                            # 查看各设备连通性、延迟、已连会话与当前租约
+lazo init [--force]                             # 扫描局域网、Tailscale 与 ~/.ssh/config 生成配置
+lazo status [--json]                            # 查看各设备连通性、能力标签、约束与当前租约
+lazo guide                                      # 输出 Agent 可直接读取的实时机群名册与规则
+lazo connect [--dry-run] [--skill-only]         # 一键向本机 Claude/Codex/Antigravity/Cursor 注册 Skill 与 MCP
+lazo mcp                                        # 按需启动 stdio MCP 服务（无后台常驻进程）
 lazo open <id> [--rfb|--high-perf]              # 打开原生屏幕共享、Windows RDP 或 SSH 终端
 lazo ssh <id> [-- <cmd...>]                     # 打开交互式 SSH 或直接执行远端命令
+lazo wake <id> [--timeout 45]                   # 通过 WOL / Bonjour 唤醒休眠机器并等待就绪
+lazo push <id> <src...> <remote_dest>           # 断点续传推送文件（rsync --partial 自动重试）
+lazo pull <id> <remote_src...> <local_dest>     # 断点续传拉取文件（rsync --partial 自动重试）
 lazo lease ensure <id> --minutes 30 --reason "build"
 lazo lease check <id>                           # 空闲或本人持有返回 0，被他人占用返回 3
 lazo lease release <id>                         # 提前释放设备租约
 lazo lease show [id]                            # 查看当前活跃租约
 lazo run <id> -- swift test                     # 同步当前 git 快照并在远端临时目录干净执行
+lazo history [--limit 20] [--device <id>]       # 查看近期多机操作流水账
 lazo notify --title "构建失败" --tier act        # 向本地 inbox.json 推送一条待办
 lazo inbox [--json]                             # 查看当前待办列表
 lazo doctor                                     # 检查配置、终端、Screen Sharing、RDP 与 Tailscale 状态

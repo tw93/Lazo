@@ -7,7 +7,7 @@ Lazo is a public MIT open-source macOS menu bar app (`Lazo.app`), CLI (`lazo`), 
 - **Single Swift 6 package, zero third-party dependencies** (`Package.swift`, macOS 15+):
   - `Sources/LazoCore/`: pure Foundation + Network library shared by the app and CLI (no AppKit/SwiftUI).
   - `Sources/LazoApp/`: `MenuBarExtra(.window)` app with Sumi warm-paper tokens and `en` / `zh-Hans` `.lproj` strings.
-  - `Sources/LazoCLI/`: `lazo` executable (`init`, `status`, `open`, `ssh`, `lease`, `run`, `notify`, `inbox`, `doctor`).
+  - `Sources/LazoCLI/`: `lazo` executable (`init`, `status`, `guide`, `connect`, `mcp`, `open`, `ssh`, `wake`, `push`, `pull`, `lease`, `run`, `history`, `notify`, `inbox`, `doctor`).
 - **0.0% idle CPU**: never add background polling timers. Probe TCP only when the popover opens or `lazo status` runs; react to local file changes via `DispatchSourceFileSystemObject`.
 - **Zero remote daemon**: everything runs over SSH, Apple Screen Sharing, Windows RDP, Bonjour, and Tailscale.
 - **No inline shell escaping over SSH**: remote runner scripts (`RemoteRunner.swift`) and external Inbox hooks (`InboxStore.swift`) pass payloads via base64 / `stdin` JSON, never interpolated shell strings. Keep SSH `stdin` free for `payload.tar` by invoking `/bin/bash -c "$(...)"` rather than piping script text into `/bin/bash -s`.

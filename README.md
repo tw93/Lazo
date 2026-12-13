@@ -37,34 +37,47 @@ open /Applications/Lazo.app
 
 **With an AI coding agent**
 
-Install the Lazo skill so Claude Code, Codex, Cursor, and other agents check machine status, respect exclusive device leases, and run remote verification cleanly:
+Run `lazo connect` once to auto-detect Claude Code, Codex, Antigravity, and Cursor on your Mac and register the Lazo skill plus its on-demand stdio MCP server (`lazo mcp`, zero background daemon):
 
 ```bash
-npx skills add tw93/Lazo -a claude-code codex cursor -g -y
+lazo connect --dry-run    # Preview what will be registered
+lazo connect              # Register Skill + MCP across detected agents
 ```
+
+Or install only the skill via `npx skills add tw93/Lazo -a claude-code codex cursor -g -y`.
 
 ## Features
 
 - **1-click native desktop**: Opens Apple Screen Sharing in 60fps High-Performance mode (with a 1-click toggle to standard RFB when connecting to two Macs at once), HiDPI Windows RDP, or SSH in your preferred terminal
 - **Zero remote daemon**: Pure SSH, Apple Screen Sharing, RDP, Bonjour, and Tailscale. Nothing to install or maintain on remote machines
 - **0.0% idle CPU**: Probes TCP only when you open the popover or run `lazo status`, and reacts to local lease or inbox updates via kernel file watchers (`DispatchSource`)
+- **Fleet capabilities, constraints, and mutex groups**: Tag each machine with `capabilities`, one-line `constraints`, and a shared `lease_group` (for example, keeping a Windows host and its Linux VM mutually exclusive on an 8GB laptop), exposed directly via `lazo guide` and `lazo status --json`
+- **One-command agent integration**: `lazo connect` auto-registers the Lazo skill and on-demand stdio MCP server (`lazo mcp`) with Claude Code, Codex, Antigravity, and Cursor
 - **Cross-agent device leases**: `flock`-backed exclusive locks (`lazo lease`) with TTL auto-expiry and exit code `3` on conflict, so concurrent coding agents do not collide on the same build or test machine
-- **Clean remote runs**: `lazo run <id> -- <cmd>` packs `HEAD` plus local uncommitted changes via `git bundle`, runs the command in a disposable remote temp directory, streams output live, and cleans up on exit
+- **Clean remote runs, wake, and resumable transfers**: `lazo run <id> -- <cmd>` ships `HEAD` plus local uncommitted changes via `git bundle` and cleans up on exit; `lazo wake <id>` wakes sleeping machines via WOL / Bonjour; `lazo push` / `lazo pull` wrap `rsync --partial` with automatic retries
+- **Shared fleet worklog**: Every lease, remote run, wake, and file transfer logs to `~/.local/state/lazo/history.jsonl`, readable via `lazo history`
 - **Auto-detected terminals**: Works out of the box with Kaku, Ghostty, WezTerm, iTerm2, and Terminal.app
 - **Optional Inbox hook**: Hidden completely when unconfigured. Wire any external cron or triage script via stdin JSON hooks to review and acknowledge alerts straight from the menu bar, with automatic offline queuing
 
 ## CLI Reference
 
 ```bash
-lazo init [--force]                             # Discover LAN + Tailscale hosts -> ~/.config/lazo/config.json
-lazo status [--json]                            # Probe devices, latency, active sessions, and leases
+lazo init [--force]                             # Discover LAN + Tailscale + SSH hosts -> config.json
+lazo status [--json]                            # Probe devices, capabilities, constraints, and leases
+lazo guide                                      # Print agent-ready fleet roster, constraints, and rules
+lazo connect [--dry-run] [--skill-only]         # Register Skill + stdio MCP with local coding agents
+lazo mcp                                        # Run on-demand stdio MCP server (no background daemon)
 lazo open <id> [--rfb|--high-perf]              # Open Screen Sharing, RDP, or SSH terminal
 lazo ssh <id> [-- <cmd...>]                     # Open interactive SSH or execute a remote command
+lazo wake <id> [--timeout 45]                   # Wake a sleeping machine (WOL / Bonjour) and wait
+lazo push <id> <src...> <remote_dest>           # Resumable rsync push with automatic retry
+lazo pull <id> <remote_src...> <local_dest>     # Resumable rsync pull with automatic retry
 lazo lease ensure <id> --minutes 30 --reason "build"
 lazo lease check <id>                           # Exit 0 if free or held by self, 3 if held by another agent
 lazo lease release <id>                         # Release the device early
 lazo lease show [id]                            # Inspect active leases
 lazo run <id> -- swift test                     # Sync git snapshot and run cleanly on remote
+lazo history [--limit 20] [--device <id>]       # View recent fleet operations worklog
 lazo notify --title "Build failed" --tier act   # Push a local item to inbox.json
 lazo inbox [--json]                             # List current inbox items
 lazo doctor                                     # Check config, terminal, Screen Sharing, RDP, and Tailscale

@@ -280,4 +280,179 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertEqual(merged[0].sshTarget, "mini-alias")
         XCTAssertEqual(merged[0].secondaryAddress, "mini.local")
     }
+
+    func testLeaseGroupMutexCapabilitiesAndGuide() throws {
+        let winDev = DeviceConfig(
+            id: "thinkpad-win",
+            name: "ThinkPad Windows",
+            hosts: [HostEndpoint(address: "198.51.100.30")],
+            leaseGroup: "thinkpad-8gb",
+            capabilities: ["win-x64", "defender"],
+            constraints: "8GB RAM: never run Windows build and Linux VM together",
+            remote: RemoteConfig(kind: .windowsRDP)
+        )
+        let linuxVM = DeviceConfig(
+            id: "thinkpad-linux",
+            name: "ThinkPad Linux VM",
+            hosts: [HostEndpoint(address: "198.51.100.31")],
+            leaseGroup: "thinkpad-8gb",
+            capabilities: ["linux-wayland"],
+            remote: RemoteConfig(kind: .sshOnly)
+        )
+
+        XCTAssertEqual(winDev.primaryLeaseKey, "thinkpad-8gb")
+        XCTAssertEqual(linuxVM.primaryLeaseKey, "thinkpad-8gb")
+
+        let store = LeaseStore(directory: tempDir.appendingPathComponent("leases"))
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = try store.ensure(device: winDev.primaryLeaseKey, holder: "agent-a", reason: "win build", minutes: 20, now: t0)
+
+        // Second device in same lease_group must see conflict
+        let conflict = try store.ensure(device: linuxVM.primaryLeaseKey, holder: "agent-b", reason: "wayland test", minutes: 20, now: t0.addingTimeInterval(30))
+        guard case .conflict(let held) = conflict else {
+            return XCTFail("Expected shared lease_group conflict, got \(conflict)")
+        }
+        XCTAssertEqual(held.holder, "agent-a")
+
+        let cfg = LazoConfig(devices: [winDev, linuxVM])
+        let active = store.activeLeases(for: cfg.devices, now: t0.addingTimeInterval(30))
+        XCTAssertEqual(active["thinkpad-win"]?.holder, "agent-a")
+        XCTAssertEqual(active["thinkpad-linux"]?.holder, "agent-a")
+
+        let guide = FleetGuide.render(config: cfg, probes: [:], leases: active)
+        XCTAssertTrue(guide.contains("mutex:thinkpad-8gb"))
+        XCTAssertTrue(guide.contains("8GB RAM: never run Windows build and Linux VM together"))
+    }
+
+    func testHistoryStoreAppendFilterAndTrim() {
+        let histFile = tempDir.appendingPathComponent("history.jsonl")
+        let store = HistoryStore(fileURL: histFile, maxEntries: 100)
+        store.append(HistoryEntry(action: "lease.ensure", device: "mini", holder: "agent-a", detail: "ci", exitCode: 0))
+        store.append(HistoryEntry(action: "run", device: "studio", holder: "agent-b", detail: "swift test", exitCode: 0, durationMs: 1200))
+        store.append(HistoryEntry(action: "push", device: "mini", holder: "agent-a", detail: "a -> b", exitCode: 0))
+
+        let all = store.recent(limit: 10)
+        XCTAssertEqual(all.count, 3)
+        XCTAssertEqual(all[0].action, "push") // newest first
+        XCTAssertEqual(store.recent(limit: 10, device: "mini").count, 2)
+        XCTAssertEqual(store.recent(limit: 1, device: "mini")[0].action, "push")
+    }
+
+    func testWakeMagicPacketAndRsyncTransferArgv() throws {
+        let packet = try WakeController.buildMagicPacket(macAddress: "AA:BB:CC:DD:EE:FF")
+        XCTAssertEqual(packet.count, 102)
+        XCTAssertEqual(Array(packet.prefix(6)), [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
+        XCTAssertEqual(Array(packet[6..<12]), [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF])
+        XCTAssertEqual(Array(packet[96..<102]), [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF])
+        XCTAssertThrowsError(try WakeController.buildMagicPacket(macAddress: "not-a-mac"))
+
+        let dev = DeviceConfig(
+            id: "mini",
+            name: "Mac mini",
+            hosts: [HostEndpoint(address: "192.0.2.10")],
+            remote: RemoteConfig(kind: .macScreen, username: "alice"),
+            ssh: SSHConfig(user: "alice", port: 2222)
+        )
+        let pushArgv = try FileTransfer.buildRsyncArgv(
+            direction: .push,
+            device: dev,
+            sources: ["/tmp/a.dmg"],
+            destination: "/tmp/out/",
+            reachableHost: "192.0.2.10"
+        )
+        XCTAssertEqual(pushArgv[0], "/usr/bin/rsync")
+        XCTAssertTrue(pushArgv.contains("--partial"))
+        XCTAssertEqual(pushArgv.last, "alice@192.0.2.10:/tmp/out/")
+
+        let overrideDev = DeviceConfig(
+            id: "mini",
+            name: "Mac mini",
+            hosts: [HostEndpoint(address: "192.0.2.10")],
+            remote: RemoteConfig(kind: .macScreen),
+            ssh: SSHConfig(commandOverride: ["/usr/local/bin/my-ssh", "mini"])
+        )
+        let overrideArgv = try FileTransfer.buildRsyncArgv(
+            direction: .push,
+            device: overrideDev,
+            sources: ["/tmp/a.dmg"],
+            destination: "/tmp/out/"
+        )
+        XCTAssertTrue(overrideArgv.joined(separator: " ").contains("shift; exec /usr/local/bin/my-ssh mini"))
+        XCTAssertEqual(overrideArgv.last, "mini:/tmp/out/")
+
+        let roDev = DeviceConfig(id: "air", name: "Air", hosts: [HostEndpoint(address: "192.0.2.11")], remote: RemoteConfig(kind: .sshOnly), readOnly: true)
+        XCTAssertThrowsError(try FileTransfer.execute(direction: .push, device: roDev, sources: ["/tmp/a"], destination: "/tmp/"))
+    }
+
+    func testAgentConnectorMergersAreIdempotent() throws {
+        let initialJSON = Data("{\"mcpServers\":{\"other\":{\"command\":\"/bin/echo\"}}}\n".utf8)
+        let (merged1, changed1) = try AgentConnector.mergeMCPJSON(existing: initialJSON, executable: "/usr/local/bin/lazo")
+        XCTAssertTrue(changed1)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: merged1) as? [String: Any])
+        let servers = try XCTUnwrap(obj["mcpServers"] as? [String: Any])
+        XCTAssertNotNil(servers["other"])
+        XCTAssertNotNil(servers["lazo"])
+
+        // Running again with same executable is a no-op
+        let (_, changed2) = try AgentConnector.mergeMCPJSON(existing: merged1, executable: "/usr/local/bin/lazo")
+        XCTAssertFalse(changed2)
+
+        let initialTOML = "model = \"o3\"\n"
+        let (toml1, tChanged1) = AgentConnector.mergeCodexTOML(existing: initialTOML, executable: "/usr/local/bin/lazo")
+        XCTAssertTrue(tChanged1)
+        XCTAssertTrue(toml1.contains("[mcp_servers.lazo]"))
+        let (_, tChanged2) = AgentConnector.mergeCodexTOML(existing: toml1, executable: "/usr/local/bin/lazo")
+        XCTAssertFalse(tChanged2)
+    }
+
+    func testMCPServerJSONRPCLifecycle() async throws {
+        let cfgURL = tempDir.appendingPathComponent("config.json")
+        let leasesDir = tempDir.appendingPathComponent("leases").path
+        let histFile = tempDir.appendingPathComponent("history.jsonl").path
+        let cfg = LazoConfig(
+            leasesDir: leasesDir,
+            historyFile: histFile,
+            devices: [
+                DeviceConfig(
+                    id: "mini",
+                    name: "Mac mini",
+                    hosts: [HostEndpoint(address: "192.0.2.10")],
+                    capabilities: ["macos-ci"],
+                    remote: RemoteConfig(kind: .macScreen)
+                ),
+            ]
+        )
+        try LazoConfigLoader.save(cfg, to: cfgURL)
+
+        let initResp = await MCPServer.handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", configURL: cfgURL, version: "0.2.0")
+        XCTAssertTrue(initResp?.contains("\"name\":\"lazo\"") == true)
+
+        let listResp = await MCPServer.handleLine("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", configURL: cfgURL)
+        XCTAssertTrue(listResp?.contains("lazo_lease_ensure") == true)
+        XCTAssertTrue(listResp?.contains("lazo_history") == true)
+
+        let ensureResp = await MCPServer.handleLine(
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"lazo_lease_ensure\",\"arguments\":{\"device\":\"mini\",\"holder\":\"agent-a\",\"reason\":\"mcp-test\",\"minutes\":5}}}",
+            configURL: cfgURL
+        )
+        XCTAssertTrue(ensureResp?.contains("acquired") == true)
+
+        let conflictResp = await MCPServer.handleLine(
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"lazo_lease_ensure\",\"arguments\":{\"device\":\"mini\",\"holder\":\"agent-b\",\"reason\":\"clash\",\"minutes\":5}}}",
+            configURL: cfgURL
+        )
+        XCTAssertTrue(conflictResp?.contains("\"isError\":true") == true)
+
+        let releaseResp = await MCPServer.handleLine(
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"lazo_lease_release\",\"arguments\":{\"device\":\"mini\",\"holder\":\"agent-a\"}}}",
+            configURL: cfgURL
+        )
+        XCTAssertTrue(releaseResp?.contains("released") == true)
+
+        let histResp = await MCPServer.handleLine(
+            "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"lazo_history\",\"arguments\":{\"limit\":5}}}",
+            configURL: cfgURL
+        )
+        XCTAssertTrue(histResp?.contains("lease.ensure") == true)
+    }
 }

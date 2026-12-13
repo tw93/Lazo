@@ -36,6 +36,10 @@ public enum LazoPaths {
     public static var defaultAcksQueueFile: String {
         "~/.local/state/lazo/acks.jsonl"
     }
+
+    public static var defaultHistoryFile: String {
+        "~/.local/state/lazo/history.jsonl"
+    }
 }
 
 public enum RemoteKind: String, Codable, Sendable, Equatable {
@@ -168,6 +172,10 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
     public var icon: String?
     public var hosts: [HostEndpoint]
     public var leaseNames: [String]?
+    public var leaseGroup: String?
+    public var capabilities: [String]?
+    public var constraints: String?
+    public var macAddress: String?
     public var remote: RemoteConfig
     public var ssh: SSHConfig?
     public var verify: VerifyConfig?
@@ -180,6 +188,10 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         case icon
         case hosts
         case leaseNames = "lease_names"
+        case leaseGroup = "lease_group"
+        case capabilities
+        case constraints
+        case macAddress = "mac_address"
         case remote
         case ssh
         case verify
@@ -193,6 +205,10 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         icon: String? = nil,
         hosts: [HostEndpoint],
         leaseNames: [String]? = nil,
+        leaseGroup: String? = nil,
+        capabilities: [String]? = nil,
+        constraints: String? = nil,
+        macAddress: String? = nil,
         remote: RemoteConfig,
         ssh: SSHConfig? = nil,
         verify: VerifyConfig? = nil,
@@ -204,6 +220,10 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         self.icon = icon
         self.hosts = hosts
         self.leaseNames = leaseNames
+        self.leaseGroup = leaseGroup
+        self.capabilities = capabilities
+        self.constraints = constraints
+        self.macAddress = macAddress
         self.remote = remote
         self.ssh = ssh
         self.verify = verify
@@ -220,8 +240,23 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
     }
 
     public var effectiveLeaseNames: [String] {
-        if let leaseNames, !leaseNames.isEmpty { return leaseNames }
-        return [id]
+        var names: [String] = []
+        if let leaseGroup, !leaseGroup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            names.append(leaseGroup.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if let leaseNames, !leaseNames.isEmpty {
+            for n in leaseNames where !names.contains(n) {
+                names.append(n)
+            }
+        }
+        if names.isEmpty {
+            names.append(id)
+        }
+        return names
+    }
+
+    public var primaryLeaseKey: String {
+        effectiveLeaseNames[0]
     }
 
     public var isReadOnly: Bool {
@@ -291,6 +326,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
     public var version: Int
     public var terminal: String
     public var leasesDir: String
+    public var historyFile: String?
     public var probeTimeoutMs: Int
     public var fallbackApp: String?
     public var fallbackLabel: String?
@@ -301,6 +337,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         case version
         case terminal
         case leasesDir = "leases_dir"
+        case historyFile = "history_file"
         case probeTimeoutMs = "probe_timeout_ms"
         case fallbackApp = "fallback_app"
         case fallbackLabel = "fallback_label"
@@ -312,6 +349,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         version: Int = 1,
         terminal: String = "auto",
         leasesDir: String = LazoPaths.defaultLeasesDir,
+        historyFile: String? = nil,
         probeTimeoutMs: Int = 1200,
         fallbackApp: String? = nil,
         fallbackLabel: String? = nil,
@@ -321,6 +359,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         self.version = version
         self.terminal = terminal
         self.leasesDir = leasesDir
+        self.historyFile = historyFile
         self.probeTimeoutMs = probeTimeoutMs
         self.fallbackApp = fallbackApp
         self.fallbackLabel = fallbackLabel
@@ -333,6 +372,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         self.version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         self.terminal = try c.decodeIfPresent(String.self, forKey: .terminal) ?? "auto"
         self.leasesDir = try c.decodeIfPresent(String.self, forKey: .leasesDir) ?? LazoPaths.defaultLeasesDir
+        self.historyFile = try c.decodeIfPresent(String.self, forKey: .historyFile)
         self.probeTimeoutMs = try c.decodeIfPresent(Int.self, forKey: .probeTimeoutMs) ?? 1200
         self.fallbackApp = try c.decodeIfPresent(String.self, forKey: .fallbackApp)
         self.fallbackLabel = try c.decodeIfPresent(String.self, forKey: .fallbackLabel)
@@ -342,6 +382,10 @@ public struct LazoConfig: Codable, Sendable, Equatable {
 
     public var expandedLeasesDirURL: URL {
         URL(fileURLWithPath: LazoPaths.expandTilde(leasesDir), isDirectory: true)
+    }
+
+    public var expandedHistoryFileURL: URL {
+        URL(fileURLWithPath: LazoPaths.expandTilde(historyFile ?? LazoPaths.defaultHistoryFile))
     }
 
     public var isInboxEnabled: Bool {
