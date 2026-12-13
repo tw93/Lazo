@@ -5,8 +5,40 @@
 "status.connected" = "已连接";
 "status.agent_busy" = "Agent 占用";
 
+"header.add.help" = "发现或添加设备";
 "header.config.help" = "打开配置文件 ~/.config/lazo/config.json";
 "header.refresh.help" = "刷新设备状态与待办";
+
+"discover.title" = "发现附近设备";
+"discover.rescan" = "重新扫描";
+"discover.scanning_hint" = "正在扫描局域网、Tailscale 与 ~/.ssh/config…";
+"discover.none_found" = "未发现新的可用设备，可以点下方手动添加。";
+"discover.add_manual" = "手动添加";
+"discover.add_selected" = "加入已选 (%d)";
+
+"form.add_title" = "添加设备";
+"form.edit_title" = "编辑设备";
+"form.kind.mac" = "Mac 投屏";
+"form.kind.rdp" = "Windows RDP";
+"form.kind.ssh" = "SSH";
+"form.name" = "名称";
+"form.host" = "地址";
+"form.user" = "用户";
+"form.subtitle" = "备注";
+"form.subtitle_placeholder" = "可选，例如 M4 · CI";
+"form.delete" = "移除";
+"form.cancel" = "取消";
+"form.save" = "保存";
+
+"menu.connect" = "连接";
+"menu.ssh" = "打开 SSH";
+"menu.edit" = "编辑设备…";
+"menu.remove" = "移除设备";
+
+"toast.added_devices" = "已加入 %d 台设备";
+"toast.device_saved" = "已保存 %@";
+"toast.device_removed" = "已移除 %@";
+"toast.save_failed" = "保存失败：%@";
 
 "empty.title" = "还没有配置设备";
 "empty.body" = "扫描局域网（Bonjour）与 Tailscale，自动生成 ~/.config/lazo/config.json。";

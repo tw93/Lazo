@@ -233,4 +233,51 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertEqual(cfg.devices.first(where: { $0.id == "mac-mini" })?.remote.kind, .macScreen)
         XCTAssertEqual(cfg.devices.first(where: { $0.id == "win-rig" })?.remote.kind, .windowsRDP)
     }
+
+    func testFourSourceDiscoveryParsersSlugAndIcons() {
+        let arp = """
+        ? (192.0.2.1) at aa:bb:cc:dd:ee:01 on en0 ifscope [ethernet]
+        ? (192.0.2.20) at aa:bb:cc:dd:ee:02 on en0 ifscope [ethernet]
+        ? (192.0.2.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]
+        ? (198.51.100.30) at (incomplete) on en0 ifscope [ethernet]
+        ? (224.0.0.251) at 01:00:5e:00:00:fb on en0 ifscope [ethernet]
+        """
+        XCTAssertEqual(DeviceDiscovery.parseARPOutput(arp), ["192.0.2.20"])
+
+        let sshCfg = """
+        Host github.com
+          HostName ssh.github.com
+          User git
+
+        Host *
+          ServerAliveInterval 30
+
+        Host prod-box
+          HostName 203.0.113.40
+          User deploy
+          Port 2222
+        """
+        let sshHosts = DeviceDiscovery.parseSSHConfig(sshCfg)
+        XCTAssertEqual(sshHosts.count, 1)
+        XCTAssertEqual(sshHosts[0].id, "prod-box")
+        XCTAssertEqual(sshHosts[0].address, "203.0.113.40")
+        XCTAssertEqual(sshHosts[0].usernameHint, "deploy")
+        XCTAssertEqual(sshHosts[0].sshPort, 2222)
+
+        // Possessive CJK/English owner prefixes stripped to clean ASCII slugs
+        XCTAssertEqual(DeviceDiscovery.slugify("Alice的Mac Mini"), "mac-mini")
+        XCTAssertEqual(DeviceDiscovery.slugify("Bob's MacBook Pro"), "macbook-pro")
+
+        XCTAssertEqual(DeviceDiscovery.inferIcon(name: "MacBook Pro", kind: .macScreen), "laptopcomputer")
+        XCTAssertEqual(DeviceDiscovery.inferIcon(name: "Mac Studio", kind: .macScreen), "macstudio")
+        XCTAssertEqual(DeviceDiscovery.inferIcon(name: "Windows PC", kind: .windowsRDP), "pc")
+
+        // Merge deduplicates by IP and enriches SSH target
+        let bonjour = [DiscoveredHost(id: "mac-mini", name: "Mac mini", address: "192.0.2.10", secondaryAddress: "mini.local", source: "bonjour", services: ["_rfb._tcp"], osHint: "macos")]
+        let sshAlias = [DiscoveredHost(id: "mini-alias", name: "mini-alias", address: "192.0.2.10", source: "ssh_config", services: ["_ssh._tcp"], usernameHint: "alice", sshTarget: "mini-alias")]
+        let merged = DeviceDiscovery.merge(bonjour: bonjour, sshConfig: sshAlias)
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged[0].sshTarget, "mini-alias")
+        XCTAssertEqual(merged[0].secondaryAddress, "mini.local")
+    }
 }

@@ -33,7 +33,7 @@ lazo init
 open /Applications/Lazo.app
 ```
 
-`lazo init` scans your local network via Bonjour (`_rfb._tcp`, `_ssh._tcp`, `_rdp._tcp`) and Tailscale (`tailscale status --json`), then writes a starter config to `~/.config/lazo/config.json`. Run `lazo doctor` to verify your setup.
+`open /Applications/Lazo.app` automatically scans four local sources on first launch: **Bonjour** (with real mDNS host and IPv4 resolution), **LAN ARP neighbors** (detects Windows RDP `:3389`, Screen Sharing `:5900`, and SSH `:22`), **Tailscale**, and **`~/.ssh/config`**. Check the machines you want and click Add, or click `+` in the menu bar to add/edit any machine without touching JSON. You can also run `lazo init` and `lazo doctor` from the terminal.
 
 **With an AI coding agent**
 

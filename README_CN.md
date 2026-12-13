@@ -33,7 +33,7 @@ lazo init
 open /Applications/Lazo.app
 ```
 
-`lazo init` 会自动扫描局域网 Bonjour（`_rfb._tcp`、`_ssh._tcp`、`_rdp._tcp`）和 Tailscale（`tailscale status --json`），生成起手配置 `~/.config/lazo/config.json`。运行 `lazo doctor` 可检查本机环境。
+首次打开 `/Applications/Lazo.app` 会自动从四路来源嗅探可用设备：**Bonjour 真实解析**（拿到真实 `.local` 主机名与局域网 IPv4，兼容中文设备名）、**局域网 ARP 邻居快探**（自动发现 Windows RDP `:3389` / Mac 投屏 `:5900` / SSH `:22`）、**Tailscale** 以及 **`~/.ssh/config`**。勾选想要的机器点「加入已选」即可直连，后续点顶栏 `+` 或右键设备行就能增删改，无需手写 JSON；命令行用户也可以直接跑 `lazo init` 和 `lazo doctor`。
 
 **配合 AI Coding Agent 使用**
 

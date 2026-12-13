@@ -22,6 +22,8 @@ final class FleetStore: ObservableObject {
 
     @Published var isProbing: Bool = false
     @Published var isDiscovering: Bool = false
+    @Published var discoveredHosts: [DiscoveredHost] = []
+    @Published var hasCompletedInitialScan: Bool = false
     @Published var toastMessage: String?
     @Published var toastIsSuccess: Bool = true
     @Published var launchAtLogin: Bool = false
@@ -171,32 +173,97 @@ final class FleetStore: ObservableObject {
         }
     }
 
-    func discoverAndCreateConfig() {
+    func scanForDevices() {
         guard !isDiscovering else { return }
         isDiscovering = true
-        showToast(L10n.tr("toast.scanning"), success: true)
         Task.detached(priority: .userInitiated) {
-            let discovered = await DeviceDiscovery.discoverAll(bonjourSeconds: 2.5)
-            let cfg = DeviceDiscovery.buildStarterConfig(from: discovered)
-            do {
-                try LazoConfigLoader.save(cfg)
-                await MainActor.run {
-                    self.isDiscovering = false
-                    self.reloadConfigAndState()
-                    self.startWatchingDirectories()
-                    self.refreshIfStale(force: true)
-                    self.showToast(
-                        discovered.isEmpty ? L10n.tr("toast.starter_created") : L10n.tr("toast.discovered", discovered.count),
-                        success: true
-                    )
-                }
-            } catch {
-                await MainActor.run {
-                    self.isDiscovering = false
-                    self.showToast(L10n.tr("toast.init_failed", error.localizedDescription), success: false)
-                }
+            let discovered = await DeviceDiscovery.discoverAll(bonjourSeconds: 2.0)
+            await MainActor.run {
+                self.discoveredHosts = discovered
+                self.hasCompletedInitialScan = true
+                self.isDiscovering = false
             }
         }
+    }
+
+    func isAlreadyConfigured(_ host: DiscoveredHost) -> Bool {
+        let incomingAddrs = Set(host.allAddresses.map { $0.lowercased() })
+        return config.devices.contains { dev in
+            if dev.id.lowercased() == host.id.lowercased() { return true }
+            let existingAddrs = Set(dev.hosts.map { $0.address.lowercased() })
+            return !existingAddrs.isDisjoint(with: incomingAddrs)
+        }
+    }
+
+    func addDiscoveredHosts(_ hosts: [DiscoveredHost]) {
+        guard !hosts.isEmpty else { return }
+        var updated = config
+        var usedIDs = Set(updated.devices.map(\.id))
+        var added = 0
+
+        for host in hosts {
+            if isAlreadyConfigured(host) { continue }
+            var devID = host.id
+            var suffix = 2
+            while !usedIDs.insert(devID).inserted {
+                devID = "\(host.id)-\(suffix)"
+                suffix += 1
+            }
+            updated.devices.append(DeviceDiscovery.makeDeviceConfig(from: host, id: devID))
+            added += 1
+        }
+        guard added > 0 else { return }
+        do {
+            try LazoConfigLoader.save(updated)
+            reloadConfigAndState()
+            startWatchingDirectories()
+            refreshIfStale(force: true)
+            showToast(L10n.tr("toast.added_devices", added), success: true)
+        } catch {
+            showToast(L10n.tr("toast.save_failed", error.localizedDescription), success: false)
+        }
+    }
+
+    func upsertDevice(_ device: DeviceConfig, replacingID: String? = nil) {
+        var updated = config
+        if let replacingID, let idx = updated.devices.firstIndex(where: { $0.id == replacingID }) {
+            updated.devices[idx] = device
+        } else {
+            var unique = device
+            let used = Set(updated.devices.map(\.id))
+            if used.contains(unique.id) {
+                var suffix = 2
+                while used.contains("\(device.id)-\(suffix)") { suffix += 1 }
+                unique.id = "\(device.id)-\(suffix)"
+            }
+            updated.devices.append(unique)
+        }
+        do {
+            try LazoConfigLoader.save(updated)
+            reloadConfigAndState()
+            startWatchingDirectories()
+            refreshIfStale(force: true)
+            showToast(L10n.tr("toast.device_saved", device.name), success: true)
+        } catch {
+            showToast(L10n.tr("toast.save_failed", error.localizedDescription), success: false)
+        }
+    }
+
+    func removeDevice(id: String) {
+        var updated = config
+        let name = updated.devices.first(where: { $0.id == id })?.name ?? id
+        updated.devices.removeAll { $0.id == id }
+        do {
+            try LazoConfigLoader.save(updated)
+            reloadConfigAndState()
+            showToast(L10n.tr("toast.device_removed", name), success: true)
+        } catch {
+            showToast(L10n.tr("toast.save_failed", error.localizedDescription), success: false)
+        }
+    }
+
+    func discoverAndCreateConfig() {
+        scanForDevices()
     }
 
     func openConfigInEditor() {

@@ -1,0 +1,334 @@
+import AppKit
+import LazoCore
+import SwiftUI
+
+struct DiscoverListView: View {
+    @ObservedObject var store: FleetStore
+    let showHeader: Bool
+    let onSwitchToManual: () -> Void
+    let onDone: () -> Void
+
+    @State private var selectedIDs: Set<String> = []
+
+    private var availableHosts: [DiscoveredHost] {
+        store.discoveredHosts.filter { !store.isAlreadyConfigured($0) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
+            if showHeader {
+                HStack {
+                    Text(L10n.tr("discover.title"))
+                        .font(Sumi.TypeScale.footnote)
+                        .foregroundStyle(Sumi.Colors.fgPrimary)
+                    Spacer()
+                    if store.isDiscovering {
+                        Text(L10n.tr("empty.scanning"))
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(Sumi.Colors.fgMuted)
+                    } else {
+                        Text(L10n.tr("discover.rescan"))
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(Sumi.Colors.accent)
+                            .pointingHandCursor()
+                            .onTapGesture { store.scanForDevices() }
+                    }
+                }
+            }
+
+            if store.isDiscovering && availableHosts.isEmpty {
+                HStack(spacing: Sumi.Spacing.s2) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(L10n.tr("discover.scanning_hint"))
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgMuted)
+                }
+                .padding(.vertical, 8)
+            } else if availableHosts.isEmpty {
+                Text(store.hasCompletedInitialScan ? L10n.tr("discover.none_found") : L10n.tr("empty.body"))
+                    .font(Sumi.TypeScale.caption)
+                    .foregroundStyle(Sumi.Colors.fgMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 3) {
+                    ForEach(availableHosts.prefix(8)) { host in
+                        DiscoverRow(
+                            host: host,
+                            selected: selectedIDs.contains(host.id)
+                        ) {
+                            if selectedIDs.contains(host.id) {
+                                selectedIDs.remove(host.id)
+                            } else {
+                                selectedIDs.insert(host.id)
+                            }
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: Sumi.Spacing.inline) {
+                SumiPillButton(title: L10n.tr("discover.add_manual"), role: .cardNeutral) {
+                    onSwitchToManual()
+                }
+                Spacer(minLength: 0)
+                if !availableHosts.isEmpty {
+                    let chosen = availableHosts.filter { selectedIDs.contains($0.id) }
+                    SumiPillButton(
+                        title: L10n.tr("discover.add_selected", chosen.count),
+                        role: chosen.isEmpty ? .neutral : .commit
+                    ) {
+                        guard !chosen.isEmpty else { return }
+                        store.addDiscoveredHosts(chosen)
+                        selectedIDs.removeAll()
+                        onDone()
+                    }
+                } else if !store.isDiscovering {
+                    SumiPillButton(title: L10n.tr("empty.scan"), role: .commit) {
+                        store.scanForDevices()
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
+        .onChange(of: store.discoveredHosts) { _, _ in
+            // Auto-select newly discovered machines on first scan
+            for h in availableHosts {
+                selectedIDs.insert(h.id)
+            }
+        }
+        .onAppear {
+            for h in availableHosts {
+                selectedIDs.insert(h.id)
+            }
+            if !store.hasCompletedInitialScan && !store.isDiscovering {
+                store.scanForDevices()
+            }
+        }
+    }
+}
+
+private struct DiscoverRow: View {
+    let host: DiscoveredHost
+    let selected: Bool
+    let onToggle: () -> Void
+    @State private var hovered = false
+
+    private var kindBadge: String {
+        if host.services.contains("_rdp._tcp") || host.osHint == "windows" { return "RDP" }
+        if host.services.contains("_rfb._tcp") || host.osHint == "macos" { return "Mac" }
+        if host.source == "tailscale" { return "Tailscale" }
+        return "SSH"
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(selected ? Sumi.Colors.accent : Sumi.Colors.fgFaint)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    Text(host.name)
+                        .font(Sumi.TypeScale.footnote)
+                        .foregroundStyle(Sumi.Colors.fgPrimary)
+                        .lineLimit(1)
+                    Text(kindBadge)
+                        .font(Sumi.TypeScale.micro)
+                        .foregroundStyle(Sumi.Colors.fgMuted)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(
+                            RoundedRectangle(cornerRadius: Sumi.Radius.xs, style: .continuous)
+                                .fill(Sumi.Colors.surfaceControl)
+                        )
+                }
+                Text(host.address)
+                    .font(Sumi.TypeScale.caption.monospacedDigit())
+                    .foregroundStyle(Sumi.Colors.fgMuted)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                .fill(hovered ? Sumi.Colors.surfaceControl : .clear)
+        )
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+        .pointingHandCursor()
+        .onTapGesture(perform: onToggle)
+    }
+}
+
+struct DeviceFormView: View {
+    let editing: DeviceConfig?
+    let onCancel: () -> Void
+    let onDelete: (() -> Void)?
+    let onSave: (DeviceConfig) -> Void
+
+    @State private var name: String
+    @State private var address: String
+    @State private var kind: RemoteKind
+    @State private var username: String
+    @State private var subtitle: String
+    @FocusState private var nameFocused: Bool
+
+    init(
+        editing: DeviceConfig? = nil,
+        onCancel: @escaping () -> Void,
+        onDelete: (() -> Void)? = nil,
+        onSave: @escaping (DeviceConfig) -> Void
+    ) {
+        self.editing = editing
+        self.onCancel = onCancel
+        self.onDelete = onDelete
+        self.onSave = onSave
+        _name = State(initialValue: editing?.name ?? "")
+        _address = State(initialValue: editing?.hosts.first?.address ?? "")
+        _kind = State(initialValue: editing?.remote.kind ?? .macScreen)
+        _username = State(initialValue: editing?.remote.username ?? editing?.ssh?.user ?? NSUserName())
+        _subtitle = State(initialValue: editing?.subtitle ?? "")
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(editing == nil ? L10n.tr("form.add_title") : L10n.tr("form.edit_title"))
+                .font(Sumi.TypeScale.footnote)
+                .foregroundStyle(Sumi.Colors.fgPrimary)
+
+            HStack(spacing: 4) {
+                kindPill(L10n.tr("form.kind.mac"), value: .macScreen)
+                kindPill(L10n.tr("form.kind.rdp"), value: .windowsRDP)
+                kindPill(L10n.tr("form.kind.ssh"), value: .sshOnly)
+            }
+
+            formField(L10n.tr("form.name"), text: $name, placeholder: "Mac mini")
+                .focused($nameFocused)
+            formField(L10n.tr("form.host"), text: $address, placeholder: "192.0.2.20 / mac-mini.local")
+            formField(L10n.tr("form.user"), text: $username, placeholder: NSUserName())
+            formField(L10n.tr("form.subtitle"), text: $subtitle, placeholder: L10n.tr("form.subtitle_placeholder"))
+
+            HStack(spacing: Sumi.Spacing.inline) {
+                if let onDelete {
+                    SumiPillButton(title: L10n.tr("form.delete"), role: .cardNeutral, action: onDelete)
+                }
+                Spacer(minLength: 0)
+                SumiPillButton(title: L10n.tr("form.cancel"), role: .cardNeutral, action: onCancel)
+                SumiPillButton(title: L10n.tr("form.save"), role: canSave ? .commit : .neutral) {
+                    guard canSave else { return }
+                    onSave(buildDeviceConfig())
+                }
+            }
+            .padding(.top, 2)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Sumi.Colors.drawerGround)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Sumi.Colors.hairline, lineWidth: 0.5)
+        )
+        .onAppear {
+            NSApp.activate(ignoringOtherApps: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                nameFocused = true
+            }
+        }
+    }
+
+    private func kindPill(_ title: String, value: RemoteKind) -> some View {
+        let active = (kind == value)
+        return Text(title)
+            .font(Sumi.TypeScale.captionMedium)
+            .foregroundStyle(active ? Sumi.Colors.commitInk : Sumi.Colors.fgSecondary)
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(Capsule().fill(active ? Sumi.Colors.commitFill : Sumi.Colors.cardButton))
+            .overlay(Capsule().strokeBorder(active ? .clear : Sumi.Colors.hairline, lineWidth: 0.5))
+            .contentShape(Capsule())
+            .pointingHandCursor()
+            .onTapGesture { kind = value }
+    }
+
+    private func formField(_ label: String, text: Binding<String>, placeholder: String) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(Sumi.TypeScale.caption)
+                .foregroundStyle(Sumi.Colors.fgMuted)
+                .frame(width: 48, alignment: .leading)
+            TextField("", text: text, prompt: Text(placeholder).foregroundStyle(Sumi.Colors.fgFaint))
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(Sumi.Colors.fgPrimary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: Sumi.Radius.s, style: .continuous)
+                        .fill(Sumi.Colors.raised)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Sumi.Radius.s, style: .continuous)
+                        .strokeBorder(Sumi.Colors.fieldBorder, lineWidth: 0.5)
+                )
+        }
+    }
+
+    private func buildDeviceConfig() -> DeviceConfig {
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanAddr = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSub = subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let defaultSub: String = {
+            switch kind {
+            case .macScreen: return "macOS · Screen Sharing"
+            case .windowsRDP: return "Windows · RDP"
+            case .sshOnly: return "SSH"
+            }
+        }()
+        let port: UInt16 = (kind == .macScreen) ? 5900 : (kind == .windowsRDP ? 3389 : 22)
+
+        var hosts = editing?.hosts ?? []
+        if hosts.isEmpty {
+            hosts = [HostEndpoint(label: "lan", address: cleanAddr, port: kind == .windowsRDP ? 3389 : 22)]
+        } else {
+            hosts[0].address = cleanAddr
+        }
+
+        var remote = editing?.remote ?? RemoteConfig(kind: kind)
+        remote.kind = kind
+        remote.username = cleanUser.isEmpty ? nil : cleanUser
+        if editing?.remote.kind != kind {
+            remote.port = port
+            remote.screenSharingMode = (kind == .macScreen) ? .highPerf : nil
+            remote.rdpScalePercent = (kind == .windowsRDP) ? 200 : nil
+        }
+
+        var ssh = editing?.ssh ?? SSHConfig()
+        if !cleanUser.isEmpty { ssh.user = cleanUser }
+
+        return DeviceConfig(
+            id: editing?.id ?? DeviceDiscovery.slugify(cleanName),
+            name: cleanName,
+            subtitle: cleanSub.isEmpty ? defaultSub : cleanSub,
+            icon: editing?.icon ?? DeviceDiscovery.inferIcon(name: cleanName, kind: kind),
+            hosts: hosts,
+            leaseNames: editing?.leaseNames,
+            remote: remote,
+            ssh: ssh,
+            verify: editing?.verify,
+            readOnly: editing?.readOnly
+        )
+    }
+}

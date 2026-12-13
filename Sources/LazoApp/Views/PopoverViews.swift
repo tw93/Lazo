@@ -4,10 +4,18 @@ import SwiftUI
 
 struct LazoPopoverView: View {
     enum InboxTab { case inbox, decide }
+    enum ManagerPanel: Equatable {
+        case none
+        case discover
+        case manualAdd
+        case edit(DeviceConfig)
+    }
 
     @ObservedObject var store: FleetStore
     @State private var expandedItemID: String?
     @State private var inboxTab: InboxTab = .inbox
+    @State private var panel: ManagerPanel = .none
+    @State private var addHovered = false
     @State private var refreshHovered = false
     @State private var configHovered = false
     @State private var logHovered = false
@@ -31,6 +39,30 @@ struct LazoPopoverView: View {
 
             if let err = store.configError {
                 configErrorBanner(err)
+            } else if case .manualAdd = panel {
+                DeviceFormView(
+                    editing: nil,
+                    onCancel: { panel = .none },
+                    onSave: { dev in
+                        store.upsertDevice(dev)
+                        panel = .none
+                    }
+                )
+                .padding(Sumi.Spacing.s2)
+            } else if case .edit(let target) = panel {
+                DeviceFormView(
+                    editing: target,
+                    onCancel: { panel = .none },
+                    onDelete: {
+                        store.removeDevice(id: target.id)
+                        panel = .none
+                    },
+                    onSave: { dev in
+                        store.upsertDevice(dev, replacingID: target.id)
+                        panel = .none
+                    }
+                )
+                .padding(Sumi.Spacing.s2)
             } else if store.devices.isEmpty {
                 emptyOnboardingSection
             } else {
@@ -41,12 +73,25 @@ struct LazoPopoverView: View {
                             state: store.states[device.id] ?? ProbeResult(),
                             lease: store.activeLeases[device.id],
                             runtimeStatus: store.deviceStatuses[device.id],
-                            store: store
+                            store: store,
+                            onEdit: { panel = .edit(device) }
                         )
                     }
                 }
                 .padding(.horizontal, Sumi.Spacing.s2)
                 .padding(.vertical, Sumi.Spacing.inline)
+
+                if case .discover = panel {
+                    sectionHairline
+                    DiscoverListView(
+                        store: store,
+                        showHeader: true,
+                        onSwitchToManual: { panel = .manualAdd },
+                        onDone: { panel = .none }
+                    )
+                    .padding(Sumi.Spacing.s3)
+                    .background(Sumi.Colors.drawerGround)
+                }
             }
 
             if store.showInboxSection {
@@ -131,6 +176,27 @@ struct LazoPopoverView: View {
             Spacer(minLength: Sumi.Spacing.s2)
 
             Button {
+                if panel == .none {
+                    panel = .discover
+                    store.scanForDevices()
+                } else {
+                    panel = .none
+                }
+            } label: {
+                Image(systemName: panel == .none ? "plus" : "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(addHovered || panel != .none ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(addHovered || panel != .none ? Sumi.Colors.surfaceControl : .clear))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { addHovered = $0 }
+            .pointingHandCursor()
+            .animation(Sumi.Motion.hover, value: addHovered)
+            .help(L10n.tr("header.add.help"))
+
+            Button {
                 store.openConfigInEditor()
             } label: {
                 Image(systemName: "slider.horizontal.3")
@@ -187,22 +253,12 @@ struct LazoPopoverView: View {
             Text(L10n.tr("empty.title"))
                 .font(Sumi.TypeScale.body)
                 .foregroundStyle(Sumi.Colors.fgPrimary)
-            Text(L10n.tr("empty.body"))
-                .font(Sumi.TypeScale.caption)
-                .foregroundStyle(Sumi.Colors.fgMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Sumi.Spacing.s2) {
-                SumiPillButton(
-                    title: store.isDiscovering ? L10n.tr("empty.scanning") : L10n.tr("empty.scan"),
-                    role: .commit
-                ) {
-                    store.discoverAndCreateConfig()
-                }
-                SumiPillButton(title: L10n.tr("empty.edit"), role: .cardNeutral) {
-                    store.openConfigInEditor()
-                }
-            }
-            .padding(.top, 2)
+            DiscoverListView(
+                store: store,
+                showHeader: false,
+                onSwitchToManual: { panel = .manualAdd },
+                onDone: { panel = .none }
+            )
         }
         .padding(Sumi.Spacing.s4)
     }
@@ -372,6 +428,7 @@ private struct DeviceRowView: View {
     let lease: LeaseRecord?
     let runtimeStatus: DeviceRuntimeStatus?
     @ObservedObject var store: FleetStore
+    let onEdit: () -> Void
 
     @State private var hovered = false
     @State private var sshHovered = false
@@ -482,6 +539,15 @@ private struct DeviceRowView: View {
         )
         .onHover { hovered = $0 }
         .animation(Sumi.Motion.hover, value: hovered)
+        .contextMenu {
+            Button(L10n.tr("menu.connect")) { store.activateOrConnect(device) }
+            if device.remote.kind != .sshOnly {
+                Button(L10n.tr("menu.ssh")) { store.openSSH(device) }
+            }
+            Divider()
+            Button(L10n.tr("menu.edit")) { onEdit() }
+            Button(L10n.tr("menu.remove"), role: .destructive) { store.removeDevice(id: device.id) }
+        }
     }
 
     private var dotColor: Color {

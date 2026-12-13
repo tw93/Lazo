@@ -5,8 +5,40 @@
 "status.connected" = "Connected";
 "status.agent_busy" = "Agent Busy";
 
+"header.add.help" = "Discover or add machine";
 "header.config.help" = "Open ~/.config/lazo/config.json";
 "header.refresh.help" = "Refresh devices and inbox";
+
+"discover.title" = "Nearby & SSH machines";
+"discover.rescan" = "Rescan";
+"discover.scanning_hint" = "Scanning LAN, Tailscale, and ~/.ssh/config…";
+"discover.none_found" = "No new machines found on this network. Add one manually below.";
+"discover.add_manual" = "Add Manually";
+"discover.add_selected" = "Add Selected (%d)";
+
+"form.add_title" = "Add Machine";
+"form.edit_title" = "Edit Machine";
+"form.kind.mac" = "Mac Screen";
+"form.kind.rdp" = "Windows RDP";
+"form.kind.ssh" = "SSH";
+"form.name" = "Name";
+"form.host" = "Host";
+"form.user" = "User";
+"form.subtitle" = "Note";
+"form.subtitle_placeholder" = "Optional subtitle";
+"form.delete" = "Remove";
+"form.cancel" = "Cancel";
+"form.save" = "Save";
+
+"menu.connect" = "Connect";
+"menu.ssh" = "Open SSH";
+"menu.edit" = "Edit Machine…";
+"menu.remove" = "Remove Machine";
+
+"toast.added_devices" = "Added %d machine(s)";
+"toast.device_saved" = "Saved %@";
+"toast.device_removed" = "Removed %@";
+"toast.save_failed" = "Save failed: %@";
 
 "empty.title" = "No machines configured yet";
 "empty.body" = "Scan your local network (Bonjour) and Tailscale to generate ~/.config/lazo/config.json.";
