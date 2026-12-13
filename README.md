@@ -150,16 +150,6 @@ My daily workflow runs across several machines at once: a Mac mini handling CI a
 
 I did not want a heavy control plane, a cloud account, or a daemon installed on every box. Lazo started as a single-file Swift menu bar helper I wrote for myself, then split cleanly into a small Swift core, native menu bar UI, and CLI so anyone with a multi-machine desk or home lab can drop it in and run.
 
-## Support
-
-- The most direct way to support me is getting [Mole for Mac](https://mole.fit), my paid Mac cleanup app
-- If Lazo helped you, give it a star, [share it](https://x.com/intent/tweet?url=https://github.com/tw93/Lazo&text=Lazo%20-%20A%20lightweight%20macOS%20menu%20bar%20app%20and%20CLI%20for%20multi-machine%20labs%20and%20coding%20agents.), or open an issue or PR
-- I have two cats, TangYuan and Coke, and if Lazo has been helpful to you, feel free to treat them to <a href="https://cats.tw93.fun?name=Lazo" target="_blank">canned food 🥩</a>
-
-These lovely people already did 🐱
-
-<a href="https://cats.tw93.fun?name=Lazo"><img src="https://raw.githubusercontent.com/tw93/sponsors/main/assets/sponsors.svg" width="1000" loading="lazy" /></a>
-
 ## License
 
 MIT License. See [LICENSE](LICENSE) for details.

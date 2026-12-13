@@ -150,16 +150,6 @@ Lazo 默认读取 `~/.config/lazo/config.json`（可通过环境变量 `LAZO_CON
 
 我不想为了这点事在每台机器上装重型控制面或常驻守护进程，也不想走云端账号。Lazo 最初只是我给自己写的一个菜单栏小工具，用顺手后把私人配置剥离干净，拆成纯 Swift 核心、菜单栏 App 和 CLI 开源出来，给同样有几台测试机或 Home Lab 的开发者直接拿去用。
 
-## 支持
-
-- 最直接的支持方式是购买我制作的 Mac 付费清理工具 [Mole for Mac](https://mole.fit)
-- 如果 Lazo 对你有帮助，欢迎给它一个 Star、[分享推荐](https://x.com/intent/tweet?url=https://github.com/tw93/Lazo&text=Lazo%20-%20A%20lightweight%20macOS%20menu%20bar%20app%20and%20CLI%20for%20multi-machine%20labs%20and%20coding%20agents.)，或提交 Issue 与 PR
-- 我养了两只猫，汤圆和可乐，如果 Lazo 让你觉得好用，欢迎投喂她们一顿 <a href="https://cats.tw93.fun?name=Lazo" target="_blank">罐头 🥩</a>
-
-这些可爱的小伙伴已经投喂过了 🐱
-
-<a href="https://cats.tw93.fun?name=Lazo"><img src="https://raw.githubusercontent.com/tw93/sponsors/main/assets/sponsors.svg" width="1000" loading="lazy" /></a>
-
 ## 协议
 
 MIT 协议，详见 [LICENSE](LICENSE)。
