@@ -485,10 +485,13 @@ public struct LeaseStore: Sendable {
     // MARK: - Remote SSH atomic lease center (zero daemon)
 
     public static func buildRemoteTransportArgv(remote: RemoteLeaseConfig, remoteScript: String) -> [String] {
+        // Wrap in base64 -> /bin/sh -c so remote login shells (zsh, fish, tcsh) never break POSIX syntax or globs
+        let b64 = Data(remoteScript.utf8).base64EncodedString()
+        let wrapped = "/bin/sh -c \"$(printf '%s' '\(b64)' | (base64 -d 2>/dev/null || base64 -D))\""
         if let override = remote.sshCommand, !override.isEmpty {
             var argv = override
             argv[0] = LazoPaths.expandTilde(argv[0])
-            argv.append(remoteScript)
+            argv.append(wrapped)
             return argv
         }
         var argv = [
@@ -500,7 +503,7 @@ public struct LeaseStore: Sendable {
             argv += ["-F", LazoPaths.expandTilde(cfg)]
         }
         argv.append(remote.sshTarget ?? "")
-        argv.append(remoteScript)
+        argv.append(wrapped)
         return argv
     }
 
@@ -536,8 +539,8 @@ public struct LeaseStore: Sendable {
         let script = """
         RAW_DIR=\(dirArg)
         case "$RAW_DIR" in
-          "~/"*) DIR="$HOME/${RAW_DIR#~/}" ;;
-          "~") DIR="$HOME" ;;
+          '~/'*) DIR="$HOME/${RAW_DIR#\\~/}" ;;
+          '~') DIR="$HOME" ;;
           *) DIR="$RAW_DIR" ;;
         esac
         [ -d "$DIR" ] || exit 0
@@ -615,8 +618,8 @@ public struct LeaseStore: Sendable {
         set -eu
         RAW_DIR=\(dirArg)
         case "$RAW_DIR" in
-          "~/"*) DIR="$HOME/${RAW_DIR#~/}" ;;
-          "~") DIR="$HOME" ;;
+          '~/'*) DIR="$HOME/${RAW_DIR#\\~/}" ;;
+          '~') DIR="$HOME" ;;
           *) DIR="$RAW_DIR" ;;
         esac
         mkdir -p "$DIR"

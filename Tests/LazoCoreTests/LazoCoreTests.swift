@@ -559,5 +559,18 @@ final class LazoCoreTests: XCTestCase {
         let o3 = try storeB.ensure(device: "m2pro", holder: "agent-b", reason: "after expiry", minutes: 15, now: later)
         guard case .acquired(let r3) = o3 else { return XCTFail("Expected takeover after expiry, got \(o3)") }
         XCTAssertEqual(r3.holder, "agent-b")
+
+        // 7. Tilde remote dir expands cleanly to $HOME/... without creating a literal "~" folder
+        let fakeHome = tempDir.appendingPathComponent("fake-home")
+        try FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
+        let tildeRemote = RemoteLeaseConfig(
+            sshCommand: ["/usr/bin/env", "HOME=\(fakeHome.path)", "/bin/sh", "-c"],
+            dir: "~/.local/state/lazo/leases"
+        )
+        let storeTilde = LeaseStore(directory: tempDir.appendingPathComponent("local-tilde"), remote: tildeRemote)
+        let o4 = try storeTilde.ensure(device: "mini", holder: "agent-c", reason: "tilde-test", minutes: 10, now: now)
+        guard case .acquired = o4 else { return XCTFail("Expected acquired with tilde remote dir") }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent(".local/state/lazo/leases/mini.json").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent("~").path))
     }
 }
