@@ -54,7 +54,8 @@ Or install via `npx skills add tw93/Lazo -a claude-code codex cursor -g -y`.
 - **0.0% idle CPU**: Probes TCP only when you open the popover or run `lazo status`, and reacts to local lease or inbox updates via kernel file watchers (`DispatchSource`)
 - **Fleet capabilities, constraints, and mutex groups**: Tag each machine with `capabilities`, one-line `constraints`, and a shared `lease_group` (for example, keeping a Windows host and its Linux VM mutually exclusive on an 8GB laptop), exposed directly via `lazo guide` and `lazo status --json`
 - **One-command agent integration**: `lazo connect` installs the Lazo skill across Claude Code, Codex, Antigravity, and Cursor with zero per-turn MCP token overhead (pass `--with-mcp` only if a client needs stdio MCP)
-- **Cross-agent device leases**: `flock`-backed exclusive locks (`lazo lease`) with TTL auto-expiry and exit code `3` on conflict, so concurrent coding agents do not collide on the same build or test machine
+- **Cross-agent & cross-machine device leases**: Local `flock` exclusive locks (`lazo lease`) plus optional zero-daemon cross-machine SSH atomic leases (`leases_remote`) with TTL auto-expiry and exit code `3` on conflict, so concurrent coding agents on different Macs do not collide on the same build or test machine
+- **One-step capability routing (`lazo pick`)**: Pick the fastest online, unleased machine matching required capabilities and atomically acquire its lease in a single command (`lazo pick --cap linux-ci --lease 20`)
 - **Clean remote runs, wake, and resumable transfers**: `lazo run <id> -- <cmd>` ships `HEAD` plus local uncommitted changes via `git bundle` and cleans up on exit; `lazo wake <id>` wakes sleeping machines via WOL / Bonjour; `lazo push` / `lazo pull` wrap `rsync --partial` with automatic retries
 - **Shared fleet worklog**: Every lease, remote run, wake, and file transfer logs to `~/.local/state/lazo/history.jsonl`, readable via `lazo history`
 - **Auto-detected terminals**: Works out of the box with Kaku, Ghostty, WezTerm, iTerm2, and Terminal.app
@@ -66,6 +67,7 @@ Or install via `npx skills add tw93/Lazo -a claude-code codex cursor -g -y`.
 lazo init [--force]                             # Discover LAN + Tailscale + SSH hosts -> config.json
 lazo status [--json]                            # Probe devices, capabilities, constraints, and leases
 lazo guide                                      # Print agent-ready fleet roster, constraints, and rules
+lazo pick --cap <tag> [--lease 30] [--json]     # Pick fastest online free device by capability (+ optional lease)
 lazo connect [--dry-run] [--with-mcp]           # Install Skill for local coding agents (+ optional stdio MCP)
 lazo mcp                                        # Run on-demand stdio MCP server (no background daemon)
 lazo open <id> [--rfb|--high-perf]              # Open Screen Sharing, RDP, or SSH terminal
@@ -93,6 +95,10 @@ Lazo reads `~/.config/lazo/config.json` (override with `LAZO_CONFIG`).
   "version": 1,
   "terminal": "auto",
   "leases_dir": "~/.local/state/lazo/leases",
+  "leases_remote": {
+    "ssh_target": "mini",
+    "dir": "~/.local/state/lazo/leases"
+  },
   "probe_timeout_ms": 1200,
   "devices": [
     {

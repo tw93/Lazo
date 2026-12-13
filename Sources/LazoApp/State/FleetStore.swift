@@ -155,6 +155,15 @@ final class FleetStore: ObservableObject {
         }
         let snapshot = devices
         let timeoutMs = config.probeTimeoutMs
+        let cfgSnapshot = config
+        if cfgSnapshot.leasesRemote?.isConfigured == true {
+            Task.detached(priority: .userInitiated) {
+                let merged = LeaseStore(config: cfgSnapshot).activeLeases(for: snapshot)
+                await MainActor.run {
+                    self.activeLeases = merged
+                }
+            }
+        }
         probeTask = Task {
             let results = await TCPProber.probeAll(devices: snapshot, timeoutMs: timeoutMs)
             if Task.isCancelled { return }

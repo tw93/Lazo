@@ -49,6 +49,8 @@ struct LazoCLI {
             return try runInbox(args: args)
         case "guide":
             return try await runGuide()
+        case "pick":
+            return try await runPick(args: args)
         case "connect":
             return runConnect(args: args)
         case "mcp":
@@ -106,7 +108,7 @@ struct LazoCLI {
         let jsonOut = args.contains("--json")
         let config = try LazoConfigLoader.load()
         let probes = await TCPProber.probeAll(devices: config.devices, timeoutMs: config.probeTimeoutMs)
-        let leases = LeaseStore(directory: config.expandedLeasesDirURL).activeLeases(for: config.devices)
+        let leases = LeaseStore(config: config).activeLeases(for: config.devices)
         let activeRemote = ActiveSessionDetector.activeRemoteHosts()
 
         if jsonOut {
@@ -291,7 +293,7 @@ struct LazoCLI {
         }
         let rest = Array(args.dropFirst())
         let config = LazoConfigLoader.loadOrEmpty().config
-        let store = LeaseStore(directory: config.expandedLeasesDirURL)
+        let store = LeaseStore(config: config)
         let jsonOut = rest.contains("--json")
         let force = rest.contains("--force")
         let minutes = intFlag("--minutes", in: rest) ?? 30
@@ -441,7 +443,7 @@ struct LazoCLI {
         let leaseMinutes = intFlag("--lease", in: head) ?? 30
         let reason = stringFlag("--reason", in: head) ?? "lazo run: \(command.joined(separator: " "))"
 
-        let leaseStore = LeaseStore(directory: config.expandedLeasesDirURL)
+        let leaseStore = LeaseStore(config: config)
         let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
         let leaseKey = device.primaryLeaseKey
         let holder = LeaseStore.resolveHolder()
@@ -548,10 +550,94 @@ struct LazoCLI {
     private static func runGuide() async throws -> Int32 {
         let config = LazoConfigLoader.loadOrEmpty().config
         let probes = await TCPProber.probeAll(devices: config.devices, timeoutMs: config.probeTimeoutMs)
-        let leases = LeaseStore(directory: config.expandedLeasesDirURL).activeLeases(for: config.devices)
+        let leases = LeaseStore(config: config).activeLeases(for: config.devices)
         let history = HistoryStore(fileURL: config.expandedHistoryFileURL).recent(limit: 5)
         print(FleetGuide.render(config: config, probes: probes, leases: leases, recentHistory: history), terminator: "")
         return 0
+    }
+
+    private static func runPick(args: [String]) async throws -> Int32 {
+        let config = try LazoConfigLoader.load()
+        let jsonOut = args.contains("--json")
+        let writableOnly = args.contains("--writable")
+        let leaseMinutes = intFlag("--lease", in: args)
+        let reason = stringFlag("--reason", in: args) ?? "lazo pick"
+        let holder = LeaseStore.resolveHolder(explicit: stringFlag("--holder", in: args))
+
+        var caps: [String] = []
+        var idx = 0
+        while idx < args.count {
+            if args[idx] == "--cap", idx + 1 < args.count {
+                let parts = args[idx + 1].split(separator: ",").map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                caps.append(contentsOf: parts.filter { !$0.isEmpty })
+                idx += 2
+            } else {
+                idx += 1
+            }
+        }
+
+        let result = try await DevicePicker.pick(
+            config: config,
+            requiredCaps: caps,
+            writableOnly: writableOnly,
+            leaseMinutes: leaseMinutes,
+            reason: reason,
+            holder: holder
+        )
+
+        let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
+        switch result {
+        case .selected(let sel):
+            if sel.leaseAcquired {
+                historyStore.append(HistoryEntry(
+                    action: "pick.lease",
+                    device: sel.device.id,
+                    holder: holder,
+                    detail: caps.isEmpty ? reason : "caps=\(caps.joined(separator: ",")) \(reason)",
+                    exitCode: 0
+                ))
+            }
+            if jsonOut {
+                var obj: [String: Any] = [
+                    "id": sel.device.id,
+                    "name": sel.device.name,
+                    "kind": sel.device.remote.kind.rawValue,
+                    "read_only": sel.device.isReadOnly,
+                    "lease_acquired": sel.leaseAcquired,
+                ]
+                if let host = sel.probe.reachableHost { obj["reachable_host"] = host }
+                if let ms = sel.probe.latencyMs { obj["latency_ms"] = ms }
+                if let dcaps = sel.device.capabilities { obj["capabilities"] = dcaps }
+                if let c = sel.device.constraints { obj["constraints"] = c }
+                if let l = sel.lease {
+                    obj["lease"] = [
+                        "holder": l.holder,
+                        "reason": l.reason,
+                        "expires_at": l.expiresAt,
+                    ]
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+                   let s = String(data: data, encoding: .utf8) {
+                    print(s)
+                }
+            } else {
+                print(sel.device.id)
+            }
+            return 0
+
+        case .unavailable(let reason):
+            if jsonOut {
+                let obj: [String: Any] = ["error": reason.message]
+                if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]),
+                   let s = String(data: data, encoding: .utf8) {
+                    print(s)
+                }
+            } else {
+                fputs("lazo pick: \(reason.message)\n", stderr)
+            }
+            if case .allBusy = reason { return 3 }
+            return 1
+        }
     }
 
     private static func runConnect(args: [String]) -> Int32 {
@@ -768,6 +854,7 @@ struct LazoCLI {
           lazo init [--force] [--timeout 2.5]             Discover LAN/Tailscale/SSH hosts & create config.json
           lazo status [--json]                            Probe devices, capabilities, constraints, and leases
           lazo guide                                      Print agent-ready fleet roster, constraints, and rules
+          lazo pick --cap <tag> [--lease 30] [--json]     Select best online free device by capability (+ optional lease)
           lazo connect [--dry-run] [--with-mcp]           Install Lazo Skill for Claude/Codex/Antigravity/Cursor (+ optional MCP)
           lazo mcp                                        Run on-demand stdio MCP server for coding agents
           lazo open <id> [--rfb|--high-perf]              Open native Screen Sharing, RDP, or SSH terminal

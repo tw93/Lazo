@@ -465,4 +465,99 @@ final class LazoCoreTests: XCTestCase {
         )
         XCTAssertTrue(histResp?.contains("lease.ensure") == true)
     }
+
+    func testDevicePickerRankingCapabilitiesAndReadOnlyGuard() {
+        let now = Date()
+        let mini = DeviceConfig(
+            id: "mini",
+            name: "Mac mini",
+            hosts: [HostEndpoint(address: "192.0.2.10")],
+            capabilities: ["macos-ci", "heavy-builds"],
+            remote: RemoteConfig(kind: .macScreen)
+        )
+        let m2 = DeviceConfig(
+            id: "m2pro",
+            name: "M2 Pro",
+            hosts: [HostEndpoint(address: "192.0.2.11")],
+            capabilities: ["macos-ci", "ui-qa"],
+            remote: RemoteConfig(kind: .macScreen)
+        )
+        let air = DeviceConfig(
+            id: "air",
+            name: "Air",
+            hosts: [HostEndpoint(address: "192.0.2.12")],
+            capabilities: ["macos-ci", "idle-baseline"],
+            remote: RemoteConfig(kind: .sshOnly),
+            readOnly: true
+        )
+
+        let writable = DevicePicker.matchingDevices(in: [mini, m2, air], requiredCaps: ["macos-ci"], writableOnly: true)
+        XCTAssertEqual(writable.map(\.id), ["mini", "m2pro"])
+
+        // Virtual capability tags work without explicit config
+        let macs = DevicePicker.matchingDevices(in: [mini, m2, air], requiredCaps: ["macos"], writableOnly: false)
+        XCTAssertEqual(macs.map(\.id), ["mini", "m2pro"])
+
+        let probes: [String: ProbeResult] = [
+            "mini": ProbeResult(reachableHost: "192.0.2.10", latencyMs: 25),
+            "m2pro": ProbeResult(reachableHost: "192.0.2.11", latencyMs: 12),
+        ]
+        let busyM2 = LeaseRecord(
+            device: "m2pro",
+            holder: "other-agent",
+            reason: "ui qa",
+            acquiredAt: LeaseDateCoding.format(now),
+            expiresAt: LeaseDateCoding.format(now.addingTimeInterval(600))
+        )
+
+        let ranked = DevicePicker.rankCandidates(devices: [mini, m2], probes: probes, leases: ["m2pro": busyM2], holder: "me")
+        XCTAssertEqual(ranked.available.map(\.device.id), ["mini"])
+        XCTAssertEqual(ranked.busy.map(\.deviceID), ["m2pro"])
+
+        // When both free, lowest latency wins
+        let rankedFree = DevicePicker.rankCandidates(devices: [mini, m2], probes: probes, leases: [:], holder: "me")
+        XCTAssertEqual(rankedFree.available.map(\.device.id), ["m2pro", "mini"])
+    }
+
+    func testRemoteLeaseAtomicLockLifecycleViaLocalShell() throws {
+        let localDir = tempDir.appendingPathComponent("local-leases")
+        let remoteDir = tempDir.appendingPathComponent("remote-leases")
+        let remoteCfg = RemoteLeaseConfig(sshCommand: ["/bin/sh", "-c"], dir: remoteDir.path)
+
+        let storeA = LeaseStore(directory: localDir, remote: remoteCfg)
+        let storeB = LeaseStore(directory: tempDir.appendingPathComponent("local-leases-b"), remote: remoteCfg)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // 1. Agent A acquires on shared remote center + mirrors locally
+        let o1 = try storeA.ensure(device: "m2pro", holder: "agent-a", reason: "ui test", minutes: 30, now: now)
+        guard case .acquired(let r1) = o1 else { return XCTFail("Expected acquired, got \(o1)") }
+        XCTAssertEqual(r1.holder, "agent-a")
+        XCTAssertNotNil(LeaseStore(directory: localDir).show(device: "m2pro", now: now))
+
+        // 2. Agent B on another machine (different local dir) sees conflict via shared remote lock
+        let o2 = try storeB.ensure(device: "m2pro", holder: "agent-b", reason: "clash", minutes: 30, now: now)
+        guard case .conflict(let conflict) = o2 else { return XCTFail("Expected conflict, got \(o2)") }
+        XCTAssertEqual(conflict.holder, "agent-a")
+
+        // 3. Agent B lists active leases across machines
+        let dev = DeviceConfig(id: "m2pro", name: "M2", hosts: [HostEndpoint(address: "192.0.2.11")], remote: RemoteConfig(kind: .macScreen))
+        let active = storeB.activeLeases(for: [dev], now: now)
+        XCTAssertEqual(active["m2pro"]?.holder, "agent-a")
+
+        // 4. Agent B cannot release Agent A's lock
+        let wrongRel = try storeB.release(device: "m2pro", holder: "agent-b", now: now)
+        guard case .conflict = wrongRel else { return XCTFail("Expected conflict on wrong holder release") }
+
+        // 5. Agent A releases; both remote and local mirror clear
+        let rel = try storeA.release(device: "m2pro", holder: "agent-a", now: now)
+        XCTAssertEqual(rel, .released(wasHeld: true))
+        XCTAssertNil(LeaseStore(directory: localDir).show(device: "m2pro", now: now))
+
+        // 6. Expired remote lease is automatically reaped for Agent B
+        _ = try storeA.ensure(device: "m2pro", holder: "agent-a", reason: "short", minutes: 1, now: now)
+        let later = now.addingTimeInterval(120)
+        let o3 = try storeB.ensure(device: "m2pro", holder: "agent-b", reason: "after expiry", minutes: 15, now: later)
+        guard case .acquired(let r3) = o3 else { return XCTFail("Expected takeover after expiry, got \(o3)") }
+        XCTAssertEqual(r3.holder, "agent-b")
+    }
 }

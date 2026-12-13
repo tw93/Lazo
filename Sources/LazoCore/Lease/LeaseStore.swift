@@ -96,11 +96,31 @@ public enum LeaseDateCoding {
     }
 }
 
+public enum RemoteLeaseError: Error, LocalizedError, Sendable {
+    case unreachable(String)
+    case lockBusy(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreachable(let msg):
+            return "Remote lease center unreachable: \(msg)"
+        case .lockBusy(let msg):
+            return "Remote lease lock busy: \(msg)"
+        }
+    }
+}
+
 public struct LeaseStore: Sendable {
     public let directory: URL
+    public let remote: RemoteLeaseConfig?
 
-    public init(directory: URL) {
+    public init(directory: URL, remote: RemoteLeaseConfig? = nil) {
         self.directory = directory
+        self.remote = (remote?.isConfigured == true) ? remote : nil
+    }
+
+    public init(config: LazoConfig) {
+        self.init(directory: config.expandedLeasesDirURL, remote: config.leasesRemote)
     }
 
     public static func resolveHolder(explicit: String? = nil) -> String {
@@ -220,7 +240,7 @@ public struct LeaseStore: Sendable {
     }
 
     public func check(device: String, holder: String? = nil, now: Date = Date()) throws -> LeaseOutcome {
-        try withFileLock(for: device) {
+        let localOutcome: LeaseOutcome = try withFileLock(for: device) {
             guard let existing = readActiveUnlocked(name: device, now: now) else {
                 return .free
             }
@@ -229,6 +249,19 @@ public struct LeaseStore: Sendable {
             }
             return .conflict(existing)
         }
+        if case .conflict = localOutcome {
+            return localOutcome
+        }
+        if let remote {
+            let remoteRecords = try fetchRemoteLeases(remote: remote, now: now)
+            if let existing = remoteRecords[sanitize(device)] {
+                if let holder, existing.holder == holder {
+                    return .alreadyHeldBySelf(existing)
+                }
+                return .conflict(existing)
+            }
+        }
+        return localOutcome
     }
 
     public func claim(
@@ -240,25 +273,41 @@ public struct LeaseStore: Sendable {
         now: Date = Date()
     ) throws -> LeaseOutcome {
         let clampedMinutes = max(1, min(minutes, 24 * 60))
+        if let remote {
+            if !force {
+                let localConflict: LeaseRecord? = try withFileLock(for: device) {
+                    guard let existing = readActiveUnlocked(name: device, now: now), existing.holder != holder else {
+                        return nil
+                    }
+                    return existing
+                }
+                if let localConflict {
+                    return .conflict(localConflict)
+                }
+            }
+            let rec = makeRecord(device: device, holder: holder, reason: reason, minutes: clampedMinutes, now: now)
+            let remoteOutcome = try runRemoteMutate(
+                remote: remote,
+                action: "claim",
+                name: sanitize(device),
+                holder: holder,
+                force: force,
+                record: rec,
+                now: now
+            )
+            if case .acquired(let granted) = remoteOutcome {
+                try? withFileLock(for: device) { try writeUnlocked(granted, for: device) }
+            }
+            return remoteOutcome
+        }
+
         return try withFileLock(for: device) {
             if let existing = readActiveUnlocked(name: device, now: now) {
                 if existing.holder != holder && !force {
                     return .conflict(existing)
                 }
             }
-            let expires = now.addingTimeInterval(TimeInterval(clampedMinutes * 60))
-            let rec = LeaseRecord(
-                device: device,
-                holder: holder,
-                reason: reason,
-                acquiredAt: LeaseDateCoding.format(now),
-                expiresAt: LeaseDateCoding.format(expires),
-                pid: getpid(),
-                ppid: getppid(),
-                cwd: FileManager.default.currentDirectoryPath,
-                contact: Self.currentContact(),
-                minutes: clampedMinutes
-            )
+            let rec = makeRecord(device: device, holder: holder, reason: reason, minutes: clampedMinutes, now: now)
             try writeUnlocked(rec, for: device)
             return .acquired(rec)
         }
@@ -272,6 +321,35 @@ public struct LeaseStore: Sendable {
         now: Date = Date()
     ) throws -> LeaseOutcome {
         let clampedMinutes = max(1, min(minutes, 24 * 60))
+        if let remote {
+            let localConflict: LeaseRecord? = try withFileLock(for: device) {
+                guard let existing = readActiveUnlocked(name: device, now: now), existing.holder != holder else {
+                    return nil
+                }
+                return existing
+            }
+            if let localConflict {
+                return .conflict(localConflict)
+            }
+            let rec = makeRecord(device: device, holder: holder, reason: reason, minutes: clampedMinutes, now: now)
+            let remoteOutcome = try runRemoteMutate(
+                remote: remote,
+                action: "ensure",
+                name: sanitize(device),
+                holder: holder,
+                force: false,
+                record: rec,
+                now: now
+            )
+            switch remoteOutcome {
+            case .acquired(let granted), .alreadyHeldBySelf(let granted):
+                try? withFileLock(for: device) { try writeUnlocked(granted, for: device) }
+            default:
+                break
+            }
+            return remoteOutcome
+        }
+
         return try withFileLock(for: device) {
             if let existing = readActiveUnlocked(name: device, now: now) {
                 if existing.holder == holder {
@@ -298,19 +376,7 @@ public struct LeaseStore: Sendable {
                 }
                 return .conflict(existing)
             }
-            let expires = now.addingTimeInterval(TimeInterval(clampedMinutes * 60))
-            let rec = LeaseRecord(
-                device: device,
-                holder: holder,
-                reason: reason,
-                acquiredAt: LeaseDateCoding.format(now),
-                expiresAt: LeaseDateCoding.format(expires),
-                pid: getpid(),
-                ppid: getppid(),
-                cwd: FileManager.default.currentDirectoryPath,
-                contact: Self.currentContact(),
-                minutes: clampedMinutes
-            )
+            let rec = makeRecord(device: device, holder: holder, reason: reason, minutes: clampedMinutes, now: now)
             try writeUnlocked(rec, for: device)
             return .acquired(rec)
         }
@@ -322,7 +388,28 @@ public struct LeaseStore: Sendable {
         force: Bool = false,
         now: Date = Date()
     ) throws -> LeaseOutcome {
-        try withFileLock(for: device) {
+        var remoteWasHeld = false
+        if let remote {
+            let remoteOutcome = try runRemoteMutate(
+                remote: remote,
+                action: "release",
+                name: sanitize(device),
+                holder: holder ?? "",
+                force: force,
+                record: nil,
+                now: now
+            )
+            switch remoteOutcome {
+            case .conflict(let existing):
+                return .conflict(existing)
+            case .released(let held):
+                remoteWasHeld = held
+            default:
+                break
+            }
+        }
+
+        let localOutcome: LeaseOutcome = try withFileLock(for: device) {
             guard let existing = readActiveUnlocked(name: device, now: now) else {
                 return .released(wasHeld: false)
             }
@@ -332,9 +419,20 @@ public struct LeaseStore: Sendable {
             try? FileManager.default.removeItem(at: leaseFile(for: device))
             return .released(wasHeld: true)
         }
+        if case .released(let localHeld) = localOutcome {
+            return .released(wasHeld: remoteWasHeld || localHeld)
+        }
+        return localOutcome
     }
 
     public func show(device: String, now: Date = Date()) -> LeaseRecord? {
+        if let remote, let map = try? fetchRemoteLeases(remote: remote, now: now), let rec = map[sanitize(device)] {
+            return rec
+        }
+        return showLocal(device: device, now: now)
+    }
+
+    private func showLocal(device: String, now: Date = Date()) -> LeaseRecord? {
         let url = leaseFile(for: device)
         guard let data = try? Data(contentsOf: url),
               let rec = try? JSONDecoder().decode(LeaseRecord.self, from: data),
@@ -345,15 +443,305 @@ public struct LeaseStore: Sendable {
     }
 
     public func activeLeases(for devices: [DeviceConfig], now: Date = Date()) -> [String: LeaseRecord] {
+        let remoteMap: [String: LeaseRecord] = remote.flatMap { try? fetchRemoteLeases(remote: $0, now: now) } ?? [:]
         var result: [String: LeaseRecord] = [:]
         for device in devices {
             for alias in device.effectiveLeaseNames {
-                if let rec = show(device: alias, now: now) {
+                if let rec = remoteMap[sanitize(alias)] {
+                    result[device.id] = rec
+                    break
+                }
+                if let rec = showLocal(device: alias, now: now) {
                     result[device.id] = rec
                     break
                 }
             }
         }
         return result
+    }
+
+    private func makeRecord(
+        device: String,
+        holder: String,
+        reason: String,
+        minutes: Int,
+        now: Date
+    ) -> LeaseRecord {
+        let expires = now.addingTimeInterval(TimeInterval(minutes * 60))
+        return LeaseRecord(
+            device: device,
+            holder: holder,
+            reason: reason,
+            acquiredAt: LeaseDateCoding.format(now),
+            expiresAt: LeaseDateCoding.format(expires),
+            pid: getpid(),
+            ppid: getppid(),
+            cwd: FileManager.default.currentDirectoryPath,
+            contact: Self.currentContact(),
+            minutes: minutes
+        )
+    }
+
+    // MARK: - Remote SSH atomic lease center (zero daemon)
+
+    public static func buildRemoteTransportArgv(remote: RemoteLeaseConfig, remoteScript: String) -> [String] {
+        if let override = remote.sshCommand, !override.isEmpty {
+            var argv = override
+            argv[0] = LazoPaths.expandTilde(argv[0])
+            argv.append(remoteScript)
+            return argv
+        }
+        var argv = [
+            "/usr/bin/ssh",
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=\(remote.effectiveTimeoutSeconds)",
+        ]
+        if let cfg = remote.sshConfigFile, !cfg.isEmpty {
+            argv += ["-F", LazoPaths.expandTilde(cfg)]
+        }
+        argv.append(remote.sshTarget ?? "")
+        argv.append(remoteScript)
+        return argv
+    }
+
+    private func runRemoteCommand(remote: RemoteLeaseConfig, script: String) throws -> (exitCode: Int32, stdout: String, stderr: String) {
+        let argv = Self.buildRemoteTransportArgv(remote: remote, remoteScript: script)
+        guard !argv.isEmpty else {
+            throw RemoteLeaseError.unreachable("empty ssh command")
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: argv[0])
+        proc.arguments = Array(argv.dropFirst())
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        do {
+            try proc.run()
+            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            return (
+                proc.terminationStatus,
+                String(data: outData, encoding: .utf8) ?? "",
+                String(data: errData, encoding: .utf8) ?? ""
+            )
+        } catch {
+            throw RemoteLeaseError.unreachable(error.localizedDescription)
+        }
+    }
+
+    private func fetchRemoteLeases(remote: RemoteLeaseConfig, now: Date) throws -> [String: LeaseRecord] {
+        let dirArg = SSHCommandBuilder.shellQuote(remote.effectiveDir)
+        let script = """
+        RAW_DIR=\(dirArg)
+        case "$RAW_DIR" in
+          "~/"*) DIR="$HOME/${RAW_DIR#~/}" ;;
+          "~") DIR="$HOME" ;;
+          *) DIR="$RAW_DIR" ;;
+        esac
+        [ -d "$DIR" ] || exit 0
+        for f in "$DIR"/*.json; do
+          [ -f "$f" ] || continue
+          b="$(basename "$f" .json)"
+          printf '===LAZO_LEASE:%s===\\n' "$b"
+          cat "$f"
+          printf '\\n'
+        done
+        """
+        let res = try runRemoteCommand(remote: remote, script: script)
+        guard res.exitCode == 0 else {
+            throw RemoteLeaseError.unreachable(res.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return Self.parseRemoteLeaseDump(res.stdout, now: now)
+    }
+
+    public static func parseRemoteLeaseDump(_ text: String, now: Date = Date()) -> [String: LeaseRecord] {
+        var result: [String: LeaseRecord] = [:]
+        var currentKey: String?
+        var buffer: [String] = []
+        let decoder = JSONDecoder()
+
+        func flush() {
+            guard let key = currentKey else { return }
+            let joined = buffer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let data = joined.data(using: .utf8),
+               let rec = try? decoder.decode(LeaseRecord.self, from: data),
+               !rec.isExpired(at: now) {
+                result[key] = rec
+            }
+        }
+
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let s = String(line)
+            if s.hasPrefix("===LAZO_LEASE:") && s.hasSuffix("===") {
+                flush()
+                let start = s.index(s.startIndex, offsetBy: "===LAZO_LEASE:".count)
+                let end = s.index(s.endIndex, offsetBy: -3)
+                currentKey = String(s[start..<end])
+                buffer = []
+            } else if currentKey != nil {
+                buffer.append(s)
+            }
+        }
+        flush()
+        return result
+    }
+
+    private func runRemoteMutate(
+        remote: RemoteLeaseConfig,
+        action: String,
+        name: String,
+        holder: String,
+        force: Bool,
+        record: LeaseRecord?,
+        now: Date
+    ) throws -> LeaseOutcome {
+        let dirArg = SSHCommandBuilder.shellQuote(remote.effectiveDir)
+        let safeName = name.isEmpty ? "device" : name
+        let holderArg = SSHCommandBuilder.shellQuote(holder)
+        let nowArg = SSHCommandBuilder.shellQuote(LeaseDateCoding.format(now))
+        let forceVal = force ? "1" : "0"
+
+        var b64 = ""
+        if let record {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            let data = try encoder.encode(record)
+            b64 = data.base64EncodedString()
+        }
+
+        let script = """
+        set -eu
+        RAW_DIR=\(dirArg)
+        case "$RAW_DIR" in
+          "~/"*) DIR="$HOME/${RAW_DIR#~/}" ;;
+          "~") DIR="$HOME" ;;
+          *) DIR="$RAW_DIR" ;;
+        esac
+        mkdir -p "$DIR"
+        LOCK="$DIR/.lazo.lock"
+        i=0
+        while ! mkdir "$LOCK" 2>/dev/null; do
+          i=$((i+1))
+          if [ "$i" -gt 40 ]; then
+            if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null || true)" ]; then
+              rmdir "$LOCK" 2>/dev/null || true
+            else
+              exit 4
+            fi
+          fi
+          sleep 0.1
+        done
+        trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+
+        FILE="$DIR/\(safeName).json"
+        ACTION=\(SSHCommandBuilder.shellQuote(action))
+        HOLDER=\(holderArg)
+        NOW=\(nowArg)
+        FORCE=\(forceVal)
+        B64='\(b64)'
+
+        is_active() {
+          [ -f "$FILE" ] || return 1
+          EXP="$(sed -n 's/.*"expires_at"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$FILE" | head -n 1)"
+          [ -n "$EXP" ] || return 1
+          awk -v a="$EXP" -v b="$NOW" 'BEGIN{exit !(a > b)}'
+        }
+
+        cur_holder() {
+          sed -n 's/.*"holder"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$FILE" | head -n 1
+        }
+
+        write_rec() {
+          TMP="$DIR/.\(safeName).tmp.$$"
+          printf '%s' "$B64" | (base64 -d 2>/dev/null || base64 -D) > "$TMP"
+          mv -f "$TMP" "$FILE"
+        }
+
+        if [ "$ACTION" = "release" ]; then
+          if ! is_active; then
+            rm -f "$FILE"
+            printf 'RELEASED_NONE\\n'
+            exit 0
+          fi
+          CUR="$(cur_holder)"
+          if [ "$FORCE" = "1" ] || [ -z "$HOLDER" ] || [ "$CUR" = "$HOLDER" ]; then
+            rm -f "$FILE"
+            printf 'RELEASED_OK\\n'
+            exit 0
+          fi
+          cat "$FILE"
+          exit 3
+        fi
+
+        if is_active; then
+          CUR="$(cur_holder)"
+          if [ "$CUR" = "$HOLDER" ]; then
+            if [ "$ACTION" = "claim" ]; then
+              write_rec
+              printf 'ACQUIRED\\n'
+            else
+              write_rec
+              printf 'SELF\\n'
+            fi
+            cat "$FILE"
+            exit 0
+          fi
+          if [ "$ACTION" = "claim" ] && [ "$FORCE" = "1" ]; then
+            write_rec
+            printf 'ACQUIRED\\n'
+            cat "$FILE"
+            exit 0
+          fi
+          cat "$FILE"
+          exit 3
+        fi
+
+        rm -f "$FILE"
+        write_rec
+        printf 'ACQUIRED\\n'
+        cat "$FILE"
+        """
+
+        let res = try runRemoteCommand(remote: remote, script: script)
+        if res.exitCode == 4 {
+            throw RemoteLeaseError.lockBusy("timed out waiting for .lazo.lock")
+        }
+        if res.exitCode == 3 {
+            if let data = res.stdout.data(using: .utf8),
+               let conflictRec = try? JSONDecoder().decode(LeaseRecord.self, from: data) {
+                return .conflict(conflictRec)
+            }
+            throw RemoteLeaseError.unreachable("conflict response unreadable")
+        }
+        guard res.exitCode == 0 else {
+            let msg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw RemoteLeaseError.unreachable(msg.isEmpty ? "exit \(res.exitCode)" : msg)
+        }
+
+        let lines = res.stdout.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let tag = lines.first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let body = lines.count > 1 ? String(lines[1]) : ""
+        let decoded = body.data(using: .utf8).flatMap { try? JSONDecoder().decode(LeaseRecord.self, from: $0) }
+
+        switch tag {
+        case "RELEASED_NONE":
+            return .released(wasHeld: false)
+        case "RELEASED_OK":
+            return .released(wasHeld: true)
+        case "SELF":
+            if let rec = decoded ?? record {
+                return .alreadyHeldBySelf(rec)
+            }
+            throw RemoteLeaseError.unreachable("missing lease record in SELF response")
+        case "ACQUIRED":
+            if let rec = decoded ?? record {
+                return .acquired(rec)
+            }
+            throw RemoteLeaseError.unreachable("missing lease record in ACQUIRED response")
+        default:
+            throw RemoteLeaseError.unreachable("unexpected response: \(tag)")
+        }
     }
 }

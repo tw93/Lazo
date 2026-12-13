@@ -54,7 +54,8 @@ lazo connect --with-mcp   # 可选：同时注册按需 stdio MCP（适合无终
 - **常驻 0.0% CPU**：仅在点开菜单栏或执行 `lazo status` 时做短 TCP 探测，本地状态变更完全靠内核文件监听（`DispatchSource`）驱动
 - **设备能力标签、红线约束与互斥组**：支持给每台机配置 `capabilities`、一句话 `constraints` 与共享 `lease_group`（例如 8GB 笔记本上 Windows 构建与 Linux VM 共享同一把互斥锁），通过 `lazo guide` 一次性喂给 Agent
 - **一行接入各家 Agent**：`lazo connect` 默认只向 Claude Code、Codex、Antigravity、Cursor 写入轻量技能，零每轮 MCP 上下文税（无终端客户端可加 `--with-mcp` 按需启用 `lazo mcp`）
-- **跨 Agent 设备租约锁**：基于 POSIX `flock` 的独占锁（`lazo lease`），自带 TTL 过期清理，被其他会话占用时返回退出码 `3`，避免多个并发 Agent 同时踩坏同一台测试机
+- **跨 Agent 与跨机器设备租约锁**：本地基于 POSIX `flock` 的独占锁（`lazo lease`），并可选配置零服务端跨机 SSH 原子锁中心（`leases_remote`），自带 TTL 过期清理，被其他会话或另一台电脑占用时返回退出码 `3`
+- **按能力一键派单（`lazo pick`）**：按能力标签自动选出当前在线、未加锁且延迟最低的机器并一步抢锁（`lazo pick --cap linux-ci --lease 20`）
 - **免污染远程构建、唤醒与断点续传**：`lazo run <id> -- <cmd>` 同步 `git bundle` 快照并退出清场；`lazo wake <id>` 通过 WOL / Bonjour 唤醒休眠机器；`lazo push` / `lazo pull` 封装 `rsync --partial` 断流自动重试
 - **统一操作流水账**：所有租约、远程执行、唤醒与传输自动记入 `~/.local/state/lazo/history.jsonl`，运行 `lazo history` 一眼看清各台机器跑过什么
 - **终端自动适配**：开箱自动识别 Kaku、Ghostty、WezTerm、iTerm2 与系统 Terminal
@@ -66,6 +67,7 @@ lazo connect --with-mcp   # 可选：同时注册按需 stdio MCP（适合无终
 lazo init [--force]                             # 扫描局域网、Tailscale 与 ~/.ssh/config 生成配置
 lazo status [--json]                            # 查看各设备连通性、能力标签、约束与当前租约
 lazo guide                                      # 输出 Agent 可直接读取的实时机群名册与规则
+lazo pick --cap <tag> [--lease 30] [--json]     # 按能力选出最快空闲机器（可顺手原子抢锁）
 lazo connect [--dry-run] [--with-mcp]           # 一键向本机 Claude/Codex/Antigravity/Cursor 安装 Skill（可选 MCP）
 lazo mcp                                        # 按需启动 stdio MCP 服务（无后台常驻进程）
 lazo open <id> [--rfb|--high-perf]              # 打开原生屏幕共享、Windows RDP 或 SSH 终端
@@ -93,6 +95,10 @@ Lazo 默认读取 `~/.config/lazo/config.json`（可通过环境变量 `LAZO_CON
   "version": 1,
   "terminal": "auto",
   "leases_dir": "~/.local/state/lazo/leases",
+  "leases_remote": {
+    "ssh_target": "mini",
+    "dir": "~/.local/state/lazo/leases"
+  },
   "probe_timeout_ms": 1200,
   "devices": [
     {

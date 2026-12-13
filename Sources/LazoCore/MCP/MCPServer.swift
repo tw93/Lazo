@@ -120,6 +120,24 @@ public enum MCPServer {
                 ],
             ],
             [
+                "name": "lazo_pick",
+                "description": "Select the best online, unleased device matching required capabilities, optionally acquiring an exclusive lease in one step.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "capabilities": [
+                            "type": "array",
+                            "items": ["type": "string"],
+                            "description": "Required capability tags (e.g. [\"linux-ci\"] or [\"macos\", \"ui-qa\"])",
+                        ],
+                        "writable": ["type": "boolean", "description": "Exclude read_only devices (default true when lease_minutes is set)"],
+                        "lease_minutes": ["type": "integer", "description": "Optional lease duration in minutes to acquire atomically"],
+                        "reason": ["type": "string", "description": "Short reason when acquiring a lease"],
+                        "holder": ["type": "string", "description": "Optional explicit holder identifier"],
+                    ],
+                ],
+            ],
+            [
                 "name": "lazo_history",
                 "description": "Read recent fleet operations (leases, remote runs, transfers, wakes) from history.jsonl.",
                 "inputSchema": [
@@ -136,7 +154,7 @@ public enum MCPServer {
     private static func callTool(name: String, args: [String: Any], configURL: URL) async -> (String, Bool) {
         let loaded = LazoConfigLoader.loadOrEmpty(from: configURL)
         let config = loaded.config
-        let leaseStore = LeaseStore(directory: config.expandedLeasesDirURL)
+        let leaseStore = LeaseStore(config: config)
         let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
 
         switch name {
@@ -221,6 +239,44 @@ public enum MCPServer {
                 }
             } catch {
                 return ("Release error: \(error.localizedDescription)", true)
+            }
+
+        case "lazo_pick":
+            let caps = args["capabilities"] as? [String] ?? []
+            let writable = args["writable"] as? Bool ?? false
+            let leaseMinutes = args["lease_minutes"] as? Int
+            let reason = args["reason"] as? String ?? "mcp pick"
+            let holder = LeaseStore.resolveHolder(explicit: args["holder"] as? String)
+            do {
+                let res = try await DevicePicker.pick(
+                    config: config,
+                    requiredCaps: caps,
+                    writableOnly: writable,
+                    leaseMinutes: leaseMinutes,
+                    reason: reason,
+                    holder: holder
+                )
+                switch res {
+                case .selected(let sel):
+                    if sel.leaseAcquired {
+                        historyStore.append(HistoryEntry(action: "pick.lease", device: sel.device.id, holder: holder, detail: reason, exitCode: 0))
+                    }
+                    var obj: [String: Any] = [
+                        "id": sel.device.id,
+                        "name": sel.device.name,
+                        "kind": sel.device.remote.kind.rawValue,
+                        "lease_acquired": sel.leaseAcquired,
+                    ]
+                    if let h = sel.probe.reachableHost { obj["reachable_host"] = h }
+                    if let ms = sel.probe.latencyMs { obj["latency_ms"] = ms }
+                    if let c = sel.device.constraints { obj["constraints"] = c }
+                    if let l = sel.lease { obj["expires_at"] = l.expiresAt }
+                    return (encodeJSON(obj) ?? "{}", false)
+                case .unavailable(let why):
+                    return (encodeJSON(["error": why.message]) ?? "{}", true)
+                }
+            } catch {
+                return ("Pick error: \(error.localizedDescription)", true)
             }
 
         case "lazo_history":

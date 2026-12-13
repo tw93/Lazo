@@ -322,10 +322,56 @@ public struct InboxConfig: Codable, Sendable, Equatable {
     }
 }
 
+public struct RemoteLeaseConfig: Codable, Sendable, Equatable {
+    public var sshTarget: String?
+    public var sshConfigFile: String?
+    public var sshCommand: [String]?
+    public var dir: String?
+    public var timeoutSeconds: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case sshTarget = "ssh_target"
+        case sshConfigFile = "ssh_config_file"
+        case sshCommand = "ssh_command"
+        case dir
+        case timeoutSeconds = "timeout_seconds"
+    }
+
+    public init(
+        sshTarget: String? = nil,
+        sshConfigFile: String? = nil,
+        sshCommand: [String]? = nil,
+        dir: String? = nil,
+        timeoutSeconds: Int? = nil
+    ) {
+        self.sshTarget = sshTarget
+        self.sshConfigFile = sshConfigFile
+        self.sshCommand = sshCommand
+        self.dir = dir
+        self.timeoutSeconds = timeoutSeconds
+    }
+
+    public var effectiveDir: String {
+        let trimmed = dir?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "~/.local/state/lazo/leases" : trimmed
+    }
+
+    public var effectiveTimeoutSeconds: Int {
+        max(2, min(timeoutSeconds ?? 8, 30))
+    }
+
+    public var isConfigured: Bool {
+        if let cmd = sshCommand, !cmd.isEmpty { return true }
+        if let target = sshTarget, !target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        return false
+    }
+}
+
 public struct LazoConfig: Codable, Sendable, Equatable {
     public var version: Int
     public var terminal: String
     public var leasesDir: String
+    public var leasesRemote: RemoteLeaseConfig?
     public var historyFile: String?
     public var probeTimeoutMs: Int
     public var fallbackApp: String?
@@ -337,6 +383,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         case version
         case terminal
         case leasesDir = "leases_dir"
+        case leasesRemote = "leases_remote"
         case historyFile = "history_file"
         case probeTimeoutMs = "probe_timeout_ms"
         case fallbackApp = "fallback_app"
@@ -349,6 +396,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         version: Int = 1,
         terminal: String = "auto",
         leasesDir: String = LazoPaths.defaultLeasesDir,
+        leasesRemote: RemoteLeaseConfig? = nil,
         historyFile: String? = nil,
         probeTimeoutMs: Int = 1200,
         fallbackApp: String? = nil,
@@ -359,6 +407,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         self.version = version
         self.terminal = terminal
         self.leasesDir = leasesDir
+        self.leasesRemote = leasesRemote
         self.historyFile = historyFile
         self.probeTimeoutMs = probeTimeoutMs
         self.fallbackApp = fallbackApp
@@ -372,6 +421,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         self.version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         self.terminal = try c.decodeIfPresent(String.self, forKey: .terminal) ?? "auto"
         self.leasesDir = try c.decodeIfPresent(String.self, forKey: .leasesDir) ?? LazoPaths.defaultLeasesDir
+        self.leasesRemote = try c.decodeIfPresent(RemoteLeaseConfig.self, forKey: .leasesRemote)
         self.historyFile = try c.decodeIfPresent(String.self, forKey: .historyFile)
         self.probeTimeoutMs = try c.decodeIfPresent(Int.self, forKey: .probeTimeoutMs) ?? 1200
         self.fallbackApp = try c.decodeIfPresent(String.self, forKey: .fallbackApp)
