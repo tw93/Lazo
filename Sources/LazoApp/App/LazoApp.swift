@@ -111,7 +111,7 @@ struct LazoApp: App {
         guard let url = Bundle.main.url(forResource: "MenuBarIcon@2x", withExtension: "png"),
               let img = NSImage(contentsOf: url) else { return nil }
         img.isTemplate = true
-        img.size = NSSize(width: 16.5, height: 16.5)
+        img.size = NSSize(width: 17.5, height: 16.0)
         return img
     }()
 

@@ -1,22 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Warm paper squircle (#F7F2EC) -->
   <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="#F7F2EC"/>
   <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" ry="184.5" fill="none" stroke="#25201F" stroke-opacity="0.06" stroke-width="3"/>
-
-  <!-- Interlocking Lazo links (pure geometric rounded capsules at -45 deg with seamless weave) -->
-  <g transform="rotate(-45 512 512)">
-    <!-- Left link -->
-    <rect x="232" y="388" width="336" height="248" rx="124" ry="124" fill="none" stroke="#25201F" stroke-width="64"/>
-    <!-- Right link -->
-    <rect x="456" y="388" width="336" height="248" rx="124" ry="124" fill="none" stroke="#25201F" stroke-width="64"/>
-
-    <!-- Top crossing: left link passes cleanly over right link -->
-    <path d="M 412 388 L 444 388 A 124 124 0 0 1 564 476" fill="none" stroke="#F7F2EC" stroke-width="106" stroke-linecap="butt"/>
-    <path d="M 396 388 L 444 388 A 124 124 0 0 1 568 512" fill="none" stroke="#25201F" stroke-width="64" stroke-linecap="butt"/>
-
-    <!-- Bottom crossing: right link passes cleanly over left link -->
-    <path d="M 612 636 L 580 636 A 124 124 0 0 1 460 548" fill="none" stroke="#F7F2EC" stroke-width="106" stroke-linecap="butt"/>
-    <path d="M 628 636 L 580 636 A 124 124 0 0 1 456 512" fill="none" stroke="#25201F" stroke-width="64" stroke-linecap="butt"/>
+  <g transform="translate(235.9, 250.9) scale(0.5350)">
+    <path d="M 0 0 L 637.0 0 A 488.0 488.0 0 0 1 988.0 149.0 L 637.0 488.0 L 988.0 827.0 A 488.0 488.0 0 0 1 151.3 535.0 A 488.0 488.0 0 0 1 8.0 245.0 L 82.0 244.0 A 783.0 783.0 0 0 1 0 0 Z" fill="#25201F"/>
+    <path d="M 679.0 212.5 L 617.8 192.0 A 64.5 64.5 0 1 1 617.8 233.0 Z" fill="#F7F2EC"/>
+    <circle cx="987.0" cy="488.0" r="69.0" fill="#25201F"/>
   </g>
 </svg>

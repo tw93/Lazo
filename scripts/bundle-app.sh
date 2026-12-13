@@ -32,8 +32,8 @@ if command -v rsvg-convert >/dev/null 2>&1 && [ -f "$ROOT/assets/AppIcon.svg" ];
 fi
 
 if command -v rsvg-convert >/dev/null 2>&1 && [ -f "$ROOT/assets/MenuBarIcon.svg" ]; then
-  rsvg-convert -w 18 -h 18 "$ROOT/assets/MenuBarIcon.svg" -o "$RES_DIR/MenuBarIcon.png"
-  rsvg-convert -w 36 -h 36 "$ROOT/assets/MenuBarIcon.svg" -o "$RES_DIR/MenuBarIcon@2x.png"
+  rsvg-convert -w 18 -h 16 "$ROOT/assets/MenuBarIcon.svg" -o "$RES_DIR/MenuBarIcon.png"
+  rsvg-convert -w 36 -h 33 "$ROOT/assets/MenuBarIcon.svg" -o "$RES_DIR/MenuBarIcon@2x.png"
 fi
 
 if [ -d "$ROOT/assets/l10n" ]; then
