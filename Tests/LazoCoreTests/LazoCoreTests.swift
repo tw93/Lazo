@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import XCTest
 @testable import LazoCore
 
@@ -618,7 +620,7 @@ final class LazoCoreTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
         let coreDir = repoRoot.appendingPathComponent("Sources/LazoCore", isDirectory: true)
-        let allowedImports: Set<String> = ["Foundation", "Darwin", "Network", "dnssd", "os"]
+        let allowedImports: Set<String> = ["Foundation", "Darwin", "Network", "dnssd", "os", "CoreGraphics", "ImageIO"]
 
         let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: coreDir, includingPropertiesForKeys: nil))
         var checkedFiles = 0
@@ -639,5 +641,88 @@ final class LazoCoreTests: XCTestCase {
             }
         }
         XCTAssertGreaterThanOrEqual(checkedFiles, 10)
+    }
+
+    func testPhoneControllerObserveParserSafeDismissAndTapMatch() throws {
+        let lockObs = """
+        Home Screen (com.apple.springboard), 750x1334, keyboard false, locked false, 2 elements in 1.1s
+          button  "按下主屏幕按钮来打开" {206 1230 338 42} [] tree
+          other   "第1页（共2页）" {346 1302 60 30} [] tree
+        """
+        let lockState = PhoneController.parseObserve(lockObs)
+        XCTAssertTrue(PhoneController.isLockScreen(lockState))
+        XCTAssertNil(PhoneController.findSafeDismissButton(in: lockState))
+
+        let profileObs = """
+        Home Screen (com.apple.springboard), 750x1334, keyboard false, locked false, 4 elements in 0.9s
+          text    "已下载描述文件" {114 558 522 42} [] tree
+          button  "关闭" {86 730 578 98} [] tree
+        """
+        let profileState = PhoneController.parseObserve(profileObs)
+        let closeBtn = PhoneController.findSafeDismissButton(in: profileState)
+        XCTAssertEqual(closeBtn?.label, "关闭")
+        XCTAssertEqual(closeBtn?.center.x, 375)
+        XCTAssertEqual(closeBtn?.center.y, 779)
+
+        let otaObs = """
+        Home Screen (com.apple.springboard), 750x1334, keyboard false, locked false, 3 elements in 0.3s
+          text    "软件更新" {100 500 500 40} [] tree
+          button  "立即安装" {86 640 578 80} [] tree
+          button  "稍后提醒" {86 740 578 80} [] tree
+        """
+        let otaBtn = PhoneController.findSafeDismissButton(in: PhoneController.parseObserve(otaObs))
+        XCTAssertEqual(otaBtn?.label, "稍后提醒")
+
+        let appObs = """
+        Demo (com.example.Demo), 750x1334, keyboard false, locked false, 3 elements in 0.3s
+          text    "Files info" {20 100 200 30} [] ocr
+          button  "Files" {200 700 100 80} [] tree
+        """
+        let matches = PhoneController.findMatchingElements(in: PhoneController.parseObserve(appObs), query: "files")
+        XCTAssertEqual(matches.first?.kind, "button")
+        XCTAssertEqual(matches.first?.label, "Files")
+
+        let cfg = LazoConfig(devices: [
+            DeviceConfig(id: "mini", name: "Mini", hosts: [HostEndpoint(address: "192.0.2.10")], capabilities: ["macos-ci"], remote: RemoteConfig(kind: .macScreen)),
+            DeviceConfig(id: "qa", name: "QA Mac", hosts: [HostEndpoint(address: "192.0.2.11")], capabilities: ["ui-qa", "ios-usb"], remote: RemoteConfig(kind: .macScreen)),
+        ])
+        XCTAssertEqual(try PhoneController.resolvePhoneHost(in: cfg).id, "qa")
+    }
+
+    func testScreenshotValidatorDetectsBlankAndValidFrames() throws {
+        func makePNG(width: Int, height: Int, pixel: (Int, Int) -> (UInt8, UInt8, UInt8)) throws -> Data {
+            var buf = [UInt8](repeating: 255, count: width * height * 4)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let (r, g, b) = pixel(x, y)
+                    let i = (y * width + x) * 4
+                    buf[i] = r; buf[i + 1] = g; buf[i + 2] = b; buf[i + 3] = 255
+                }
+            }
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let ctx = try XCTUnwrap(CGContext(data: &buf, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let img = try XCTUnwrap(ctx.makeImage())
+            let out = NSMutableData()
+            let dest = try XCTUnwrap(CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil))
+            CGImageDestinationAddImage(dest, img, nil)
+            XCTAssertTrue(CGImageDestinationFinalize(dest))
+            return out as Data
+        }
+
+        let valid = try makePNG(width: 64, height: 64) { x, y in
+            y < 20 ? (245, 245, 240) : (x < 24 ? (28, 32, 38) : (180, 120, 60))
+        }
+        let info = try ScreenshotValidator.validate(data: valid, name: "valid.png")
+        XCTAssertEqual(info.width, 64)
+        XCTAssertGreaterThanOrEqual(info.uniqueBuckets, 3)
+
+        let black = try makePNG(width: 64, height: 64) { _, _ in (0, 0, 0) }
+        XCTAssertThrowsError(try ScreenshotValidator.validate(data: black, name: "black.png"))
+
+        let white = try makePNG(width: 64, height: 64) { _, _ in (255, 255, 255) }
+        XCTAssertThrowsError(try ScreenshotValidator.validate(data: white, name: "white.png"))
+
+        let truncated = valid.prefix(valid.count - 12)
+        XCTAssertThrowsError(try ScreenshotValidator.validate(data: Data(truncated), name: "trunc.png"))
     }
 }

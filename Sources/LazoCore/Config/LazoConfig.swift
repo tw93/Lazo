@@ -165,6 +165,24 @@ public struct VerifyConfig: Codable, Sendable, Equatable {
     }
 }
 
+public struct PhoneControlConfig: Codable, Sendable, Equatable {
+    public var toolPath: String?
+    public var udid: String?
+    public var remoteShotsDir: String?
+
+    enum CodingKeys: String, CodingKey {
+        case toolPath = "tool_path"
+        case udid
+        case remoteShotsDir = "remote_shots_dir"
+    }
+
+    public init(toolPath: String? = nil, udid: String? = nil, remoteShotsDir: String? = nil) {
+        self.toolPath = toolPath
+        self.udid = udid
+        self.remoteShotsDir = remoteShotsDir
+    }
+}
+
 public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var name: String
@@ -179,6 +197,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
     public var remote: RemoteConfig
     public var ssh: SSHConfig?
     public var verify: VerifyConfig?
+    public var phone: PhoneControlConfig?
     public var probeCommand: [String]?
     public var readOnly: Bool?
 
@@ -196,6 +215,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         case remote
         case ssh
         case verify
+        case phone
         case probeCommand = "probe_command"
         case readOnly = "read_only"
     }
@@ -214,6 +234,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         remote: RemoteConfig,
         ssh: SSHConfig? = nil,
         verify: VerifyConfig? = nil,
+        phone: PhoneControlConfig? = nil,
         probeCommand: [String]? = nil,
         readOnly: Bool? = nil
     ) {
@@ -230,6 +251,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         self.remote = remote
         self.ssh = ssh
         self.verify = verify
+        self.phone = phone
         self.probeCommand = probeCommand
         self.readOnly = readOnly
     }

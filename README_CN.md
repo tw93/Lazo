@@ -80,6 +80,10 @@ lazo lease check <id>                           # 空闲或本人持有返回 0�
 lazo lease release <id>                         # 提前释放设备租约
 lazo lease show [id]                            # 查看当前活跃租约
 lazo run <id> -- swift test                     # 同步当前 git 快照并在远端临时目录干净执行
+lazo phone ready com.example.App                # 唤醒 USB 测试 iPhone、自动关系统弹窗并启动 App
+lazo phone tap-text "设置"                       # 读屏按文字点击，未命中时诚实返回可见元素
+lazo phone shot home                            # 截取真机画面并自动防黑屏/白屏校验
+lazo check-shot /path/to/shot.png               # 离线校验 PNG/JPEG 截图是否黑屏、白屏或截断坏图
 lazo history [--limit 20] [--device <id>]       # 查看近期多机操作流水账
 lazo notify --title "构建失败" --tier act        # 向本地 inbox.json 推送一条待办
 lazo inbox [--json]                             # 查看当前待办列表

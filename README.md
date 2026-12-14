@@ -80,6 +80,10 @@ lazo lease check <id>                           # Exit 0 if free or held by self
 lazo lease release <id>                         # Release the device early
 lazo lease show [id]                            # Inspect active leases
 lazo run <id> -- swift test                     # Sync git snapshot and run cleanly on remote
+lazo phone ready com.example.App                # Wake USB iPhone, clear blocking alerts, launch app
+lazo phone tap-text "Settings"                  # Observe tree + OCR and tap matching label honestly
+lazo phone shot home                            # Capture iPhone screenshot + validate non-blank frame
+lazo check-shot /path/to/shot.png               # Verify PNG/JPEG is not blank, black, white, or corrupt
 lazo history [--limit 20] [--device <id>]       # View recent fleet operations worklog
 lazo notify --title "Build failed" --tier act   # Push a local item to inbox.json
 lazo inbox [--json]                             # List current inbox items

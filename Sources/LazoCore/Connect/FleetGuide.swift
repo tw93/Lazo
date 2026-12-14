@@ -23,7 +23,8 @@ public enum FleetGuide {
        ```
        If `lazo lease` or `lazo pick` exits with code `3`, another active agent holds that machine (or its shared `lease_group`). Never pass `--force`; wait, pick another machine, or inform the user.
     3. **Keep remote trees clean**: use `lazo run <device_id> -- <command>` for builds and tests (`git bundle` snapshot + automatic cleanup on exit). Use `lazo wake <id>` if a target is asleep and `lazo push/pull <id>` for resumable `rsync` transfers.
-    4. **Release early & audit**: run `lazo lease release <device_id>` as soon as your step finishes. Inspect recent fleet actions with `lazo history`.
+    4. **Drive USB phones headlessly**: use `lazo phone ready [bundle_id]` to wake the phone and safely dismiss blocking iOS alerts, `lazo phone observe -ocr` to read the UI tree before screenshotting, `lazo phone tap-text` / `lazo phone wait-text` to act by label, and `lazo phone shot <name>` (or `lazo check-shot <file>`) to validate non-blank screenshots.
+    5. **Release early & audit**: run `lazo lease release <device_id>` as soon as your step finishes. Inspect recent fleet actions with `lazo history`.
     """
 
     public static func render(

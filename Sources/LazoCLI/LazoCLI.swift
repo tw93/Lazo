@@ -64,6 +64,10 @@ struct LazoCLI {
             return try await runTransfer(direction: .push, args: args)
         case "pull":
             return try await runTransfer(direction: .pull, args: args)
+        case "phone":
+            return try await runPhone(args: args)
+        case "check-shot":
+            return runCheckShot(args: args)
         case "doctor":
             return runDoctor()
         default:
@@ -755,6 +759,191 @@ struct LazoCLI {
         return rc
     }
 
+    // MARK: - phone & check-shot
+
+    private static func runPhone(args: [String]) async throws -> Int32 {
+        var explicitDevice: String?
+        var noLease = false
+        var leaseMinutes = 15
+        var remaining: [String] = []
+        var idx = 0
+        while idx < args.count {
+            let a = args[idx]
+            if a == "--on", idx + 1 < args.count {
+                explicitDevice = args[idx + 1]
+                idx += 2
+            } else if a == "--no-lease" {
+                noLease = true
+                idx += 1
+            } else if a == "--lease", idx + 1 < args.count {
+                leaseMinutes = Int(args[idx + 1]) ?? 15
+                idx += 2
+            } else {
+                remaining.append(a)
+                idx += 1
+            }
+        }
+
+        guard let sub = remaining.first else {
+            fputs("Usage: lazo phone [--on <device_id>] <ready|observe|tap-text|wait-text|shot|tap|swipe|key|type|launch|apps|devices|locked> [args...]\n", stderr)
+            return 2
+        }
+        let subArgs = Array(remaining.dropFirst())
+
+        let config = try LazoConfigLoader.load()
+        let device = try PhoneController.resolvePhoneHost(in: config, explicitDeviceID: explicitDevice)
+        let leaseStore = LeaseStore(config: config)
+        let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
+        let holder = LeaseStore.resolveHolder()
+        var acquiredHere = false
+
+        if !noLease {
+            let outcome = try leaseStore.ensure(
+                device: device.primaryLeaseKey,
+                holder: holder,
+                reason: "lazo phone \(sub)",
+                minutes: leaseMinutes
+            )
+            switch outcome {
+            case .acquired:
+                acquiredHere = true
+            case .alreadyHeldBySelf:
+                break
+            case .conflict(let existing):
+                _ = try reportLeaseOutcome(.conflict(existing), device: device.id, json: false)
+                return 3
+            default:
+                break
+            }
+        }
+        defer {
+            if acquiredHere {
+                _ = try? leaseStore.release(device: device.primaryLeaseKey, holder: holder)
+            }
+        }
+
+        let probe = await TCPProber.probeDevice(device, timeout: Double(config.probeTimeoutMs) / 1000.0)
+        let start = Date()
+
+        do {
+            switch sub {
+            case "ready":
+                let bundle = subArgs.first
+                let (state, dismissed) = try PhoneController.ready(device: device, bundleID: bundle, reachableHost: probe.reachableHost)
+                var line = "ready: \(state.appName.isEmpty ? "unknown" : state.appName) (\(state.bundleID.isEmpty ? "unknown" : state.bundleID)) on \(device.id)"
+                if !dismissed.isEmpty {
+                    line += " [dismissed: \(dismissed.joined(separator: ", "))]"
+                }
+                print(line)
+                historyStore.append(HistoryEntry(
+                    action: "phone.ready",
+                    device: device.id,
+                    holder: holder,
+                    detail: bundle ?? state.bundleID,
+                    exitCode: 0,
+                    durationMs: max(1, Int(Date().timeIntervalSince(start) * 1000))
+                ))
+                return 0
+
+            case "tap-text":
+                let exact = subArgs.contains("--exact")
+                let matchIndex = intFlag("--index", in: subArgs) ?? 0
+                let pos = positionalArgs(from: subArgs, valueFlags: ["--index"])
+                guard let query = pos.first, !query.isEmpty else {
+                    fputs("Usage: lazo phone tap-text <query> [--index N] [--exact]\n", stderr)
+                    return 2
+                }
+                let el = try PhoneController.tapText(
+                    device: device,
+                    query: query,
+                    index: matchIndex,
+                    exact: exact,
+                    reachableHost: probe.reachableHost
+                )
+                let c = el.center
+                print("tapped: \(el.kind) \"\(el.label)\" at (\(c.x),\(c.y))")
+                return 0
+
+            case "wait-text":
+                let exact = subArgs.contains("--exact")
+                let timeout = doubleFlag("--timeout", in: subArgs) ?? 15.0
+                let pos = positionalArgs(from: subArgs, valueFlags: ["--timeout"])
+                guard let query = pos.first, !query.isEmpty else {
+                    fputs("Usage: lazo phone wait-text <query> [--timeout 15] [--exact]\n", stderr)
+                    return 2
+                }
+                let (el, elapsed) = try PhoneController.waitText(
+                    device: device,
+                    query: query,
+                    timeout: timeout,
+                    exact: exact,
+                    reachableHost: probe.reachableHost
+                )
+                let c = el.center
+                print(String(format: "found: %@ \"%@\" at (%d,%d) in %.1fs", el.kind, el.label, c.x, c.y, elapsed))
+                return 0
+
+            case "shot":
+                let allowBlank = subArgs.contains("--allow-blank")
+                let outDirStr = stringFlag("--out", in: subArgs) ?? "~/Library/Caches/lazo/shots"
+                let pos = positionalArgs(from: subArgs, valueFlags: ["--out"])
+                let shotName = pos.first ?? "screen"
+                let outDir = URL(fileURLWithPath: LazoPaths.expandTilde(outDirStr), isDirectory: true)
+                let (localURL, info) = try PhoneController.captureScreenshot(
+                    device: device,
+                    name: shotName,
+                    localDirectory: outDir,
+                    validate: !allowBlank,
+                    reachableHost: probe.reachableHost
+                )
+                print(localURL.path)
+                if let info {
+                    fputs("ok: \(info.width)x\(info.height) luma=\(info.minLuma)..\(info.maxLuma) buckets=\(info.uniqueBuckets)\n", stderr)
+                }
+                return 0
+
+            case "observe", "tap", "swipe", "key", "type", "launch", "apps", "devices", "locked", "screen", "wake":
+                let out = try PhoneController.runRemoteIOSCtl(
+                    device: device,
+                    args: [sub] + subArgs,
+                    reachableHost: probe.reachableHost
+                )
+                print(out, terminator: out.hasSuffix("\n") ? "" : "\n")
+                return 0
+
+            default:
+                fputs("lazo phone: unknown subcommand '\(sub)'\n", stderr)
+                return 2
+            }
+        } catch {
+            fputs("lazo phone: \(error.localizedDescription)\n", stderr)
+            return 1
+        }
+    }
+
+    private static func runCheckShot(args: [String]) -> Int32 {
+        let quiet = args.contains("-q") || args.contains("--quiet")
+        let files = args.filter { !$0.hasPrefix("-") }
+        guard !files.isEmpty else {
+            fputs("Usage: lazo check-shot [-q] <image.png|image.jpg> [...]\n", stderr)
+            return 2
+        }
+        var failed = false
+        for raw in files {
+            let url = URL(fileURLWithPath: LazoPaths.expandTilde(raw))
+            do {
+                let info = try ScreenshotValidator.validate(fileAt: url)
+                if !quiet {
+                    print("ok: \(url.path) (\(info.width)x\(info.height), luma=\(info.minLuma)..\(info.maxLuma), buckets=\(info.uniqueBuckets))")
+                }
+            } catch {
+                fputs("lazo check-shot: INVALID \(error.localizedDescription)\n", stderr)
+                failed = true
+            }
+        }
+        return failed ? 1 : 0
+    }
+
     // MARK: - doctor
 
     private static func runDoctor() -> Int32 {
@@ -864,6 +1053,9 @@ struct LazoCLI {
           lazo pull <id> <remote_src...> <local_dest>     Resumable rsync pull with automatic retry
           lazo lease <claim|ensure|check|release|show>    Coordinate exclusive device/group leases across agents
           lazo run <id> [--lease 30] [--no-sync] -- <cmd> Sync git snapshot and run command cleanly on remote
+          lazo phone [--on <id>] <ready|observe|tap-text|wait-text|shot|...>
+                                                          Drive USB iPhone headlessly via remote host (auto-lease + alert clear)
+          lazo check-shot [-q] <image...>                 Validate PNG/JPEG screenshots against blank, black, white, or corrupt frames
           lazo history [--limit 20] [--device <id>]       Inspect recent fleet operations worklog
           lazo notify --title <text> [...]                Push an item to local inbox.json
           lazo inbox [--json]                             List current inbox items

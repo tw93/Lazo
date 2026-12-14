@@ -336,6 +336,7 @@ struct DeviceFormView: View {
             remote: remote,
             ssh: ssh,
             verify: editing?.verify,
+            phone: editing?.phone,
             probeCommand: editing?.probeCommand,
             readOnly: editing?.readOnly
         )
