@@ -20,6 +20,7 @@ struct LazoPopoverView: View {
     @State private var configHovered = false
     @State private var logHovered = false
     @State private var retryHovered = false
+    @State private var contentHeight: CGFloat = 0
 
     private var activeTab: InboxTab {
         if inboxTab == .inbox && store.inboxItems.isEmpty && !store.decideItems.isEmpty {
@@ -140,7 +141,16 @@ struct LazoPopoverView: View {
             footerBar
         }
         .frame(width: 388)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Sumi.Colors.paper)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height.rounded(.up)
+        } action: { newHeight in
+            if newHeight > 0 && abs(contentHeight - newHeight) > 0.5 {
+                contentHeight = newHeight
+            }
+        }
+        .background(PopoverWindowSizeSync(targetSize: CGSize(width: 388, height: contentHeight)))
         .defaultPointerRoot()
         .focusEffectDisabled()
         .animation(Sumi.Motion.standard, value: expandedItemID)
@@ -785,5 +795,52 @@ private struct InboxRowView: View {
             return "\(item.note) · \(item.detail)"
         }
         return item.note.isEmpty ? item.detail : item.note
+    }
+}
+
+/// Keeps SwiftUI's `MenuBarExtra(.window)` hosting NSWindow tightly sized to the content height
+/// whenever sections expand or collapse (e.g. Inbox emptying or Discover opening/closing),
+/// anchored to the top edge below the menu bar so no blank white margins appear above or below.
+private struct PopoverWindowSizeSync: NSViewRepresentable {
+    let targetSize: CGSize
+
+    func makeNSView(context: Context) -> SizeSyncView {
+        let v = SizeSyncView()
+        v.targetSize = targetSize
+        return v
+    }
+
+    func updateNSView(_ nsView: SizeSyncView, context: Context) {
+        nsView.targetSize = targetSize
+        nsView.syncWindowIfNeeded()
+    }
+
+    final class SizeSyncView: NSView {
+        var targetSize: CGSize = .zero
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            syncWindowIfNeeded()
+        }
+
+        func syncWindowIfNeeded() {
+            guard targetSize.width > 0, targetSize.height > 0, let window else { return }
+            let desired = targetSize
+            DispatchQueue.main.async { [weak window] in
+                guard let window else { return }
+                let currentContent = window.contentRect(forFrameRect: window.frame).size
+                guard abs(currentContent.height - desired.height) > 1 || abs(currentContent.width - desired.width) > 1 else {
+                    return
+                }
+                let oldFrame = window.frame
+                let targetFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: desired)).size
+                let newOrigin = NSPoint(
+                    x: oldFrame.origin.x,
+                    y: oldFrame.maxY - targetFrameSize.height
+                )
+                let newFrame = NSRect(origin: newOrigin, size: targetFrameSize)
+                window.setFrame(newFrame, display: true, animate: false)
+            }
+        }
     }
 }
