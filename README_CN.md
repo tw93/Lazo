@@ -58,6 +58,8 @@ lazo connect --with-mcp   # 可选：同时注册按需 stdio MCP（适合无终
 - **按能力一键派单（`lazo pick`）**：按能力标签自动选出当前在线、未加锁且延迟最低的机器并一步抢锁（`lazo pick --cap linux-ci --lease 20`）
 - **免污染远程构建、唤醒与断点续传**：`lazo run <id> -- <cmd>` 同步 `git bundle` 快照并退出清场；`lazo wake <id>` 通过 WOL / Bonjour 唤醒休眠机器；`lazo push` / `lazo pull` 封装 `rsync --partial` 断流自动重试
 - **统一操作流水账**：所有租约、远程执行、唤醒与传输自动记入 `~/.local/state/lazo/history.jsonl`，运行 `lazo history` 一眼看清各台机器跑过什么
+- **无头 USB 手机操控与安全护栏（`lazo phone`）**：仅在息屏或锁屏时智能唤醒（不打断已亮屏前景 App）、白名单关闭系统弹窗、支持 `--diff` 紧凑屏幕差分与 `wait-text --any/--gone/--area`、内置支付/删除/密码屏确定性拦截（退出码 `4`）、可选 `privacy_guard` 金融隐藏与验证码打码，以及原生 2ms `lazo check-shot` 防黑屏/坏图校验
+- **架构与设计边界**：完整分层控制面、退出码契约与职责边界见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **终端自动适配**：开箱自动识别 Kaku、Ghostty、WezTerm、iTerm2 与系统 Terminal
 - **可选待办收件箱钩子**：未配置时界面完全隐藏，保持纯设备列表；配置外部脚本后可在菜单栏直接查看、批注并支持断网离线重试队列
 

@@ -169,17 +169,29 @@ public struct PhoneControlConfig: Codable, Sendable, Equatable {
     public var toolPath: String?
     public var udid: String?
     public var remoteShotsDir: String?
+    public var privacyGuard: Bool?
+    public var blockedApps: [String]?
 
     enum CodingKeys: String, CodingKey {
         case toolPath = "tool_path"
         case udid
         case remoteShotsDir = "remote_shots_dir"
+        case privacyGuard = "privacy_guard"
+        case blockedApps = "blocked_apps"
     }
 
-    public init(toolPath: String? = nil, udid: String? = nil, remoteShotsDir: String? = nil) {
+    public init(
+        toolPath: String? = nil,
+        udid: String? = nil,
+        remoteShotsDir: String? = nil,
+        privacyGuard: Bool? = nil,
+        blockedApps: [String]? = nil
+    ) {
         self.toolPath = toolPath
         self.udid = udid
         self.remoteShotsDir = remoteShotsDir
+        self.privacyGuard = privacyGuard
+        self.blockedApps = blockedApps
     }
 }
 

@@ -725,4 +725,79 @@ final class LazoCoreTests: XCTestCase {
         let truncated = valid.prefix(valid.count - 12)
         XCTAssertThrowsError(try ScreenshotValidator.validate(data: Data(truncated), name: "trunc.png"))
     }
+
+    func testPhoneSafetyGuardSmartWakeAreaFilterOTPMaskAndDiff() throws {
+        // Smart wake: dark/empty screen or locked header needs wake; normal awake app does not.
+        let asleep = PhoneController.parseObserve("Home Screen (com.apple.springboard), 750x1334, keyboard false, locked false, 0 elements in 0.2s\n")
+        XCTAssertTrue(PhoneController.needsWake(asleep))
+
+        let lockedHdr = PhoneController.parseObserve("Demo (com.example.Demo), 750x1334, keyboard false, locked true, 5 elements in 0.2s\n  button \"A\" {10 10 80 40} [] tree\n  button \"B\" {10 60 80 40} [] tree\n")
+        XCTAssertTrue(lockedHdr.locked)
+        XCTAssertTrue(PhoneController.needsWake(lockedHdr))
+
+        let awakeApp = PhoneController.parseObserve("""
+        Demo (com.example.Demo), 750x1334, keyboard false, locked false, 4 elements in 0.2s
+          button  "Files" {100 100 120 50} [] tree
+          button  "Files" {100 1200 120 50} [] tree
+          button  "确认支付" {200 800 200 60} [] tree
+          button  "支付方式" {200 900 200 60} [] tree
+        """)
+        XCTAssertFalse(PhoneController.needsWake(awakeApp))
+
+        // Area filtering skips top header and hits bottom tab bar
+        let bottomArea = try XCTUnwrap(PhoneRect.parse("0,1000,750,334"))
+        let bottomMatches = PhoneController.findMatchingElements(in: awakeApp, query: "Files", area: bottomArea)
+        XCTAssertEqual(bottomMatches.count, 1)
+        XCTAssertEqual(bottomMatches.first?.y, 1200)
+
+        // Risky tap guard blocks payment button but allows safe noun "支付方式"
+        let payBtn = try XCTUnwrap(awakeApp.elements.first { $0.label == "确认支付" })
+        let safeBtn = try XCTUnwrap(awakeApp.elements.first { $0.label == "支付方式" })
+        if case .riskyAction(let cat, _) = PhoneSafetyGuard.evaluateTap(element: payBtn, in: awakeApp) {
+            XCTAssertEqual(cat, "payment")
+        } else {
+            XCTFail("Expected payment block")
+        }
+        XCTAssertEqual(PhoneSafetyGuard.evaluateTap(element: safeBtn, in: awakeApp), .safe)
+
+        // Blocked finance/password apps + lock screen typing block
+        XCTAssertTrue(PhoneSafetyGuard.isBlockedApp(bundleID: "com.apple.Passwords", appName: "Passwords"))
+        XCTAssertTrue(PhoneSafetyGuard.isBlockedApp(bundleID: "com.cmbchina.PB", appName: "招商银行"))
+        XCTAssertFalse(PhoneSafetyGuard.isBlockedApp(bundleID: "com.example.Demo", appName: "Demo"))
+
+        let passcodeScreen = PhoneController.parseObserve("""
+        Settings (com.apple.Preferences), 750x1334, keyboard true, locked false, 2 elements in 0.2s
+          text    "Enter iPhone Passcode" {100 300 400 40} [] tree
+          input   "Passcode" {100 400 400 40} [] tree
+        """)
+        if case .lockOrCredentialScreen = PhoneSafetyGuard.evaluateType(in: passcodeScreen) {
+            // expected
+        } else {
+            XCTFail("Expected credential typing block")
+        }
+
+        // OTP masking preserves coordinates & prices while redacting OTP codes
+        let rawObs = """
+        Messages (com.apple.MobileSMS), 750x1334, keyboard false, locked false, 2 elements in 0.2s
+          text    "Your verification code is 482910" {20 200 600 40} [] tree
+          text    "Total price 12800" {20 300 600 40} [] tree
+        """
+        let masked = PhoneSafetyGuard.maskOTPCodes(in: rawObs)
+        XCTAssertTrue(masked.contains("[REDACTED-OTP]"))
+        XCTAssertFalse(masked.contains("482910"))
+        XCTAssertTrue(masked.contains("{20 200 600 40}"))
+        XCTAssertTrue(masked.contains("12800"))
+
+        // Compact screen diffing
+        let nextApp = PhoneController.parseObserve("""
+        Demo (com.example.Demo), 750x1334, keyboard false, locked false, 3 elements in 0.2s
+          button  "Files" {100 100 120 50} [] tree
+          button  "Files" {100 1200 120 50} [] tree
+          text    "Connected" {200 400 200 40} [] tree
+        """)
+        let diff = PhoneSafetyGuard.formatDiff(previous: awakeApp, current: nextApp)
+        XCTAssertTrue(diff.contains("[diff: +1 -2 ~0]"))
+        XCTAssertTrue(diff.contains("+ text \"Connected\""))
+        XCTAssertTrue(diff.contains("- button \"确认支付\""))
+    }
 }

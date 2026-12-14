@@ -829,8 +829,11 @@ struct LazoCLI {
             switch sub {
             case "ready":
                 let bundle = subArgs.first
-                let (state, dismissed) = try PhoneController.ready(device: device, bundleID: bundle, reachableHost: probe.reachableHost)
+                let (state, dismissed, woke) = try PhoneController.ready(device: device, bundleID: bundle, reachableHost: probe.reachableHost)
                 var line = "ready: \(state.appName.isEmpty ? "unknown" : state.appName) (\(state.bundleID.isEmpty ? "unknown" : state.bundleID)) on \(device.id)"
+                if woke {
+                    line += " [woke]"
+                }
                 if !dismissed.isEmpty {
                     line += " [dismissed: \(dismissed.joined(separator: ", "))]"
                 }
@@ -845,12 +848,26 @@ struct LazoCLI {
                 ))
                 return 0
 
+            case "observe":
+                let diff = subArgs.contains("--diff")
+                let passArgs = subArgs.filter { $0 != "--diff" }
+                let out = try PhoneController.observe(
+                    device: device,
+                    extraArgs: passArgs,
+                    diff: diff,
+                    reachableHost: probe.reachableHost
+                )
+                print(out, terminator: out.hasSuffix("\n") ? "" : "\n")
+                return 0
+
             case "tap-text":
                 let exact = subArgs.contains("--exact")
+                let allowRisky = subArgs.contains("--allow-risky")
                 let matchIndex = intFlag("--index", in: subArgs) ?? 0
-                let pos = positionalArgs(from: subArgs, valueFlags: ["--index"])
+                let area = stringFlag("--area", in: subArgs).flatMap(PhoneRect.parse)
+                let pos = positionalArgs(from: subArgs, valueFlags: ["--index", "--area"])
                 guard let query = pos.first, !query.isEmpty else {
-                    fputs("Usage: lazo phone tap-text <query> [--index N] [--exact]\n", stderr)
+                    fputs("Usage: lazo phone tap-text <query> [--index N] [--exact] [--area x,y,w,h] [--allow-risky]\n", stderr)
                     return 2
                 }
                 let el = try PhoneController.tapText(
@@ -858,6 +875,8 @@ struct LazoCLI {
                     query: query,
                     index: matchIndex,
                     exact: exact,
+                    area: area,
+                    allowRisky: allowRisky,
                     reachableHost: probe.reachableHost
                 )
                 let c = el.center
@@ -866,21 +885,48 @@ struct LazoCLI {
 
             case "wait-text":
                 let exact = subArgs.contains("--exact")
+                let gone = subArgs.contains("--gone")
                 let timeout = doubleFlag("--timeout", in: subArgs) ?? 15.0
-                let pos = positionalArgs(from: subArgs, valueFlags: ["--timeout"])
-                guard let query = pos.first, !query.isEmpty else {
-                    fputs("Usage: lazo phone wait-text <query> [--timeout 15] [--exact]\n", stderr)
+                let area = stringFlag("--area", in: subArgs).flatMap(PhoneRect.parse)
+                let anyList = stringFlag("--any", in: subArgs)?
+                    .split(separator: ",")
+                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty } ?? []
+                let pos = positionalArgs(from: subArgs, valueFlags: ["--timeout", "--area", "--any"])
+                let queries = anyList.isEmpty ? pos : (pos + anyList)
+                guard !queries.isEmpty else {
+                    fputs("Usage: lazo phone wait-text [<query>] [--any \"A,B\"] [--gone] [--area x,y,w,h] [--timeout 15] [--exact]\n", stderr)
                     return 2
                 }
                 let (el, elapsed) = try PhoneController.waitText(
                     device: device,
-                    query: query,
+                    queries: queries,
                     timeout: timeout,
                     exact: exact,
+                    gone: gone,
+                    area: area,
                     reachableHost: probe.reachableHost
                 )
-                let c = el.center
-                print(String(format: "found: %@ \"%@\" at (%d,%d) in %.1fs", el.kind, el.label, c.x, c.y, elapsed))
+                if gone {
+                    print(String(format: "gone: \"%@\" in %.1fs", queries.joined(separator: " | "), elapsed))
+                } else if let el {
+                    let c = el.center
+                    print(String(format: "found: %@ \"%@\" at (%d,%d) in %.1fs", el.kind, el.label, c.x, c.y, elapsed))
+                }
+                return 0
+
+            case "type":
+                let allowRisky = subArgs.contains("--allow-risky")
+                let passArgs = subArgs.filter { $0 != "--allow-risky" }
+                let out = try PhoneController.safeType(
+                    device: device,
+                    typeArgs: passArgs,
+                    allowRisky: allowRisky,
+                    reachableHost: probe.reachableHost
+                )
+                if !out.isEmpty {
+                    print(out, terminator: out.hasSuffix("\n") ? "" : "\n")
+                }
                 return 0
 
             case "shot":
@@ -902,7 +948,7 @@ struct LazoCLI {
                 }
                 return 0
 
-            case "observe", "tap", "swipe", "key", "type", "launch", "apps", "devices", "locked", "screen", "wake":
+            case "tap", "swipe", "key", "launch", "apps", "devices", "locked", "screen", "wake":
                 let out = try PhoneController.runRemoteIOSCtl(
                     device: device,
                     args: [sub] + subArgs,
@@ -915,6 +961,9 @@ struct LazoCLI {
                 fputs("lazo phone: unknown subcommand '\(sub)'\n", stderr)
                 return 2
             }
+        } catch PhoneControlError.blockedByPolicy(let msg) {
+            fputs("lazo phone: BLOCKED by phone safety guard: \(msg)\n", stderr)
+            return 4
         } catch {
             fputs("lazo phone: \(error.localizedDescription)\n", stderr)
             return 1

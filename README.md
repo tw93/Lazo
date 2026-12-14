@@ -58,6 +58,8 @@ Or install via `npx skills add tw93/Lazo -a claude-code codex cursor -g -y`.
 - **One-step capability routing (`lazo pick`)**: Pick the fastest online, unleased machine matching required capabilities and atomically acquire its lease in a single command (`lazo pick --cap linux-ci --lease 20`)
 - **Clean remote runs, wake, and resumable transfers**: `lazo run <id> -- <cmd>` ships `HEAD` plus local uncommitted changes via `git bundle` and cleans up on exit; `lazo wake <id>` wakes sleeping machines via WOL / Bonjour; `lazo push` / `lazo pull` wrap `rsync --partial` with automatic retries
 - **Shared fleet worklog**: Every lease, remote run, wake, and file transfer logs to `~/.local/state/lazo/history.jsonl`, readable via `lazo history`
+- **Headless USB phone control & safety guard (`lazo phone`)**: Smart-wakes sleeping USB test iPhones without kicking awake apps, dismisses blocking system alerts safely, supports compact `--diff` screen deltas, `wait-text --any/--gone/--area`, deterministic payment/destructive/credential guards (exit code `4`), optional `privacy_guard` OTP masking & blocked-app hiding, and native ~2ms `lazo check-shot` blank/corrupt frame validation
+- **Architecture & boundaries**: See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layered control plane, exit code contract, and explicit scope boundaries
 - **Auto-detected terminals**: Works out of the box with Kaku, Ghostty, WezTerm, iTerm2, and Terminal.app
 - **Optional Inbox hook**: Hidden completely when unconfigured. Wire any external cron or triage script via stdin JSON hooks to review and acknowledge alerts straight from the menu bar, with automatic offline queuing
 
