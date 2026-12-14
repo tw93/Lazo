@@ -608,4 +608,36 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertTrue(res.viaTunnel)
         XCTAssertFalse(res.remotePortOpen)
     }
+
+    func testLazoCoreModuleBoundaryStaysHeadlessAndZeroThirdParty() throws {
+        // Guardrail: LazoCore must remain strictly headless (no SwiftUI/AppKit),
+        // zero third-party imports, and strictly one-way (never referencing LazoApp/LazoCLI).
+        let testFile = URL(fileURLWithPath: #filePath)
+        let repoRoot = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let coreDir = repoRoot.appendingPathComponent("Sources/LazoCore", isDirectory: true)
+        let allowedImports: Set<String> = ["Foundation", "Darwin", "Network", "dnssd", "os"]
+
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: coreDir, includingPropertiesForKeys: nil))
+        var checkedFiles = 0
+        for case let fileURL as URL in enumerator where fileURL.pathExtension == "swift" {
+            checkedFiles += 1
+            let content = try String(contentsOf: fileURL, encoding: .utf8)
+            for rawLine in content.split(separator: "\n") {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                if line.hasPrefix("import ") {
+                    let mod = line.dropFirst("import ".count)
+                        .split(separator: " ", maxSplits: 1).first
+                        .map(String.init) ?? ""
+                    XCTAssertTrue(
+                        allowedImports.contains(mod),
+                        "\(fileURL.lastPathComponent) imported disallowed module '\(mod)' (allowed: \(allowedImports.sorted()))"
+                    )
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(checkedFiles, 10)
+    }
 }
