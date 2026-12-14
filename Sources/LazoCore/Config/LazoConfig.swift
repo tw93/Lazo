@@ -179,6 +179,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
     public var remote: RemoteConfig
     public var ssh: SSHConfig?
     public var verify: VerifyConfig?
+    public var probeCommand: [String]?
     public var readOnly: Bool?
 
     enum CodingKeys: String, CodingKey {
@@ -195,6 +196,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         case remote
         case ssh
         case verify
+        case probeCommand = "probe_command"
         case readOnly = "read_only"
     }
 
@@ -212,6 +214,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         remote: RemoteConfig,
         ssh: SSHConfig? = nil,
         verify: VerifyConfig? = nil,
+        probeCommand: [String]? = nil,
         readOnly: Bool? = nil
     ) {
         self.id = id
@@ -227,6 +230,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable, Identifiable {
         self.remote = remote
         self.ssh = ssh
         self.verify = verify
+        self.probeCommand = probeCommand
         self.readOnly = readOnly
     }
 

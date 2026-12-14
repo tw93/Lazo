@@ -60,25 +60,118 @@ public enum TCPProber {
         let remotePort = device.remote.effectivePort
         let sshPort = device.sshPort
 
-        for endpoint in device.hosts {
-            let host = endpoint.address
-            async let remoteMs = tcpConnectMs(host: host, port: remotePort, timeout: timeout)
-            async let sshMs: Int? = (sshPort == remotePort)
-                ? nil
-                : tcpConnectMs(host: host, port: sshPort, timeout: timeout)
+        if !device.hosts.isEmpty {
+            let directResults = await withTaskGroup(of: (Int, ProbeResult).self) { group in
+                for (index, endpoint) in device.hosts.enumerated() {
+                    let host = endpoint.address
+                    let label = endpoint.label
+                    group.addTask {
+                        async let remoteMs = tcpConnectMs(host: host, port: remotePort, timeout: timeout)
+                        async let sshMs: Int? = (sshPort == remotePort)
+                            ? nil
+                            : tcpConnectMs(host: host, port: sshPort, timeout: timeout)
 
-            let r = await remoteMs
-            let s = (sshPort == remotePort) ? r : await sshMs
-            if r != nil || s != nil {
-                result.reachableHost = host
-                result.reachableLabel = endpoint.label
-                result.remotePortOpen = (r != nil)
-                result.sshPortOpen = (s != nil)
-                result.latencyMs = r ?? s
+                        let r = await remoteMs
+                        let s = (sshPort == remotePort) ? r : await sshMs
+                        if r != nil || s != nil {
+                            return (
+                                index,
+                                ProbeResult(
+                                    reachableHost: host,
+                                    reachableLabel: label,
+                                    remotePortOpen: r != nil,
+                                    sshPortOpen: s != nil,
+                                    latencyMs: r ?? s,
+                                    checking: false
+                                )
+                            )
+                        }
+                        return (index, ProbeResult(checking: false))
+                    }
+                }
+                var byIndex: [Int: ProbeResult] = [:]
+                for await (idx, res) in group {
+                    byIndex[idx] = res
+                }
+                return byIndex
+            }
+            for idx in device.hosts.indices {
+                if let res = directResults[idx], res.isOnline {
+                    return res
+                }
+            }
+        }
+
+        // Direct endpoints unreachable (e.g. off-LAN): fall back to optional tunnel probe_command
+        if let probeCmd = device.probeCommand, !probeCmd.isEmpty {
+            let cmdTimeout = max(timeout, 5.0)
+            if let (label, ms) = await runProbeCommand(probeCmd, timeout: cmdTimeout) {
+                result.reachableHost = device.hosts.first?.address ?? device.id
+                result.reachableLabel = label
+                result.sshPortOpen = true
+                result.remotePortOpen = (device.remote.kind != .sshOnly)
+                result.latencyMs = ms
                 return result
             }
         }
         return result
+    }
+
+    public static func runProbeCommand(
+        _ command: [String],
+        timeout: TimeInterval = 5.0
+    ) async -> (label: String, latencyMs: Int)? {
+        guard let rawExe = command.first, !rawExe.isEmpty else { return nil }
+        let exe = LazoPaths.expandTilde(rawExe)
+        let args = Array(command.dropFirst()).map { LazoPaths.expandTilde($0) }
+        let start = CFAbsoluteTimeGetCurrent()
+
+        return await Task.detached(priority: .utility) { () -> (String, Int)? in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: exe)
+            proc.arguments = args
+            let outPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = FileHandle.nullDevice
+
+            let timedOut = OSAllocatedUnfairLock(initialState: false)
+            let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+            timer.schedule(deadline: .now() + max(0.2, timeout))
+            timer.setEventHandler {
+                timedOut.withLock { $0 = true }
+                if proc.isRunning {
+                    proc.terminate()
+                }
+            }
+
+            do {
+                try proc.run()
+            } catch {
+                return nil
+            }
+            timer.resume()
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            timer.cancel()
+
+            let didTimeout = timedOut.withLock { $0 }
+            guard !didTimeout, proc.terminationStatus == 0 else { return nil }
+
+            let rawOut = (String(data: data, encoding: .utf8) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let low = rawOut.lowercased()
+            if low == "none" || low == "offline" || low == "false" {
+                return nil
+            }
+            let label: String
+            if !low.isEmpty && low.count <= 20 && low.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }) {
+                label = low
+            } else {
+                label = "tunnel"
+            }
+            let ms = max(1, Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded()))
+            return (label, ms)
+        }.value
     }
 
     public static func tcpConnectMs(

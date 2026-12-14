@@ -117,6 +117,7 @@ Lazo 默认读取 `~/.config/lazo/config.json`（可通过环境变量 `LAZO_CON
         "screen_sharing_mode": "high_perf"
       },
       "ssh": { "user": "alice" },
+      "probe_command": ["~/.local/bin/my-tunnel", "route", "192.0.2.10", "22"],
       "verify": { "workdir_root": "/tmp/lazo-runs" }
     },
     {

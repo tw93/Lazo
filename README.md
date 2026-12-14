@@ -117,6 +117,7 @@ Lazo reads `~/.config/lazo/config.json` (override with `LAZO_CONFIG`).
         "screen_sharing_mode": "high_perf"
       },
       "ssh": { "user": "alice" },
+      "probe_command": ["~/.local/bin/my-tunnel", "route", "192.0.2.10", "22"],
       "verify": { "workdir_root": "/tmp/lazo-runs" }
     },
     {

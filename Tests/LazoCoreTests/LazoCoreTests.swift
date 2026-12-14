@@ -573,4 +573,37 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent(".local/state/lazo/leases/mini.json").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent("~").path))
     }
+
+    func testProbeCommandTunnelFallbackAndTimeout() async {
+        // 1. Custom route label returned via stdout
+        let labeled = await TCPProber.runProbeCommand(["/bin/sh", "-c", "echo lazycat"], timeout: 2.0)
+        XCTAssertEqual(labeled?.label, "lazycat")
+
+        // 2. Empty stdout + exit 0 defaults to "tunnel"
+        let silent = await TCPProber.runProbeCommand(["/bin/sh", "-c", "exit 0"], timeout: 2.0)
+        XCTAssertEqual(silent?.label, "tunnel")
+
+        // 3. "none" / non-zero exit treated as offline
+        let noneOut = await TCPProber.runProbeCommand(["/bin/sh", "-c", "echo none"], timeout: 2.0)
+        XCTAssertNil(noneOut)
+        let failed = await TCPProber.runProbeCommand(["/bin/sh", "-c", "exit 1"], timeout: 2.0)
+        XCTAssertNil(failed)
+
+        // 4. Hung probe command is terminated cleanly on timeout
+        let timedOut = await TCPProber.runProbeCommand(["/bin/sleep", "5"], timeout: 0.25)
+        XCTAssertNil(timedOut)
+
+        // 5. Device with no direct hosts falls back to probe_command
+        let dev = DeviceConfig(
+            id: "offlan-box",
+            name: "Off-LAN Box",
+            hosts: [],
+            remote: RemoteConfig(kind: .macScreen),
+            probeCommand: ["/bin/sh", "-c", "echo tunnel-jump"]
+        )
+        let res = await TCPProber.probeDevice(dev, timeout: 0.3)
+        XCTAssertTrue(res.isOnline)
+        XCTAssertEqual(res.reachableLabel, "tunnel-jump")
+        XCTAssertTrue(res.sshPortOpen)
+    }
 }
