@@ -7,6 +7,7 @@ public struct ProbeResult: Codable, Sendable, Equatable {
     public var reachableLabel: String?
     public var remotePortOpen: Bool
     public var sshPortOpen: Bool
+    public var viaTunnel: Bool
     public var latencyMs: Int?
     public var checking: Bool
 
@@ -15,6 +16,7 @@ public struct ProbeResult: Codable, Sendable, Equatable {
         reachableLabel: String? = nil,
         remotePortOpen: Bool = false,
         sshPortOpen: Bool = false,
+        viaTunnel: Bool = false,
         latencyMs: Int? = nil,
         checking: Bool = false
     ) {
@@ -22,6 +24,7 @@ public struct ProbeResult: Codable, Sendable, Equatable {
         self.reachableLabel = reachableLabel
         self.remotePortOpen = remotePortOpen
         self.sshPortOpen = sshPortOpen
+        self.viaTunnel = viaTunnel
         self.latencyMs = latencyMs
         self.checking = checking
     }
@@ -102,14 +105,16 @@ public enum TCPProber {
             }
         }
 
-        // Direct endpoints unreachable (e.g. off-LAN): fall back to optional tunnel probe_command
+        // Direct endpoints unreachable (e.g. off-LAN): fall back to optional tunnel probe_command.
+        // Tunnel probes confirm SSH reachability only; direct VNC/RDP ports on LAN IPs stay closed.
         if let probeCmd = device.probeCommand, !probeCmd.isEmpty {
             let cmdTimeout = max(timeout, 5.0)
             if let (label, ms) = await runProbeCommand(probeCmd, timeout: cmdTimeout) {
                 result.reachableHost = device.hosts.first?.address ?? device.id
                 result.reachableLabel = label
                 result.sshPortOpen = true
-                result.remotePortOpen = (device.remote.kind != .sshOnly)
+                result.remotePortOpen = false
+                result.viaTunnel = true
                 result.latencyMs = ms
                 return result
             }

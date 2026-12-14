@@ -1,5 +1,6 @@
 "status.probing" = "探测中";
 "status.online" = "局域网";
+"status.tunnel" = "隧道在线";
 "status.offline" = "离家模式";
 "status.remote" = "远端";
 "status.connected" = "已连接";
@@ -56,6 +57,7 @@
 "device.focus.help" = "点击切回 %@ 远程窗口%@";
 "device.screen.help" = "点击连接 %@ 屏幕共享%@";
 "device.rdp.help" = "点击打开 %@ RDP 远程桌面%@%@";
+"device.fallback.help" = "非局域网：点击打开 %@ 连接 %@";
 "device.lease.help" = "由 %@ 占用（剩余 %d 分钟）：%@";
 
 "inbox.tab.inbox" = "巡检";

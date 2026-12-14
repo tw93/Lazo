@@ -38,6 +38,10 @@ final class FleetStore: ObservableObject {
     var devices: [DeviceConfig] { config.devices }
 
     var onLocalNetwork: Bool {
+        states.values.contains { $0.isOnline && !$0.viaTunnel && $0.reachableLabel != "lazycat" }
+    }
+
+    var hasTunnelAccess: Bool {
         states.values.contains { $0.isOnline }
     }
 
@@ -308,13 +312,31 @@ final class FleetStore: ObservableObject {
     }
 
     func connectDesktop(_ device: DeviceConfig) {
-        let host = states[device.id]?.reachableHost ?? device.hosts.first?.address ?? ""
+        let probe = states[device.id]
+        let host = probe?.reachableHost ?? device.hosts.first?.address ?? ""
         NSApp.keyWindow?.close()
 
-        if !onLocalNetwork && !isProbing && !states.isEmpty, let fallback = fallbackAppPath {
-            openApp(at: fallback)
+        if device.remote.kind == .sshOnly {
+            openSSH(device)
             return
         }
+
+        // Direct Screen Sharing / RDP requires an open direct remote port.
+        // Off-LAN (or tunnel-only): route straight to fallback desktop app (e.g. UU Remote) or SSH
+        // instead of hanging Screen Sharing on an unreachable private LAN IP.
+        if !isProbing && !states.isEmpty && probe?.remotePortOpen != true {
+            if let fallback = fallbackAppPath {
+                openApp(at: fallback)
+                return
+            }
+            if probe?.sshPortOpen == true {
+                openSSH(device)
+                return
+            }
+            showToast(L10n.tr("toast.no_host", device.name), success: false)
+            return
+        }
+
         guard !host.isEmpty else {
             showToast(L10n.tr("toast.no_host", device.name), success: false)
             return

@@ -435,12 +435,15 @@ struct LazoPopoverView: View {
 
     private var statusColor: Color {
         if store.isProbing { return Sumi.Colors.fgFaint }
-        return store.onLocalNetwork ? Sumi.Colors.success : Sumi.Colors.warning
+        if store.onLocalNetwork || store.hasTunnelAccess { return Sumi.Colors.success }
+        return Sumi.Colors.warning
     }
 
     private var statusText: String {
         if store.isProbing { return L10n.tr("status.probing") }
-        return store.onLocalNetwork ? L10n.tr("status.online") : L10n.tr("status.offline")
+        if store.onLocalNetwork { return L10n.tr("status.online") }
+        if store.hasTunnelAccess { return L10n.tr("status.tunnel") }
+        return L10n.tr("status.offline")
     }
 }
 
@@ -481,7 +484,8 @@ private struct DeviceRowView: View {
                                 .font(Sumi.TypeScale.captionMedium)
                                 .foregroundStyle(Sumi.Colors.success)
                         } else if let ms = state.latencyMs {
-                            Text("\(ms) ms")
+                            let routePrefix = state.viaTunnel ? "\(state.reachableLabel ?? "tunnel") · " : ""
+                            Text("\(routePrefix)\(ms) ms")
                                 .font(Sumi.TypeScale.caption.monospacedDigit())
                                 .foregroundStyle(Sumi.Colors.fgMuted)
                         } else if !state.checking {
@@ -585,6 +589,12 @@ private struct DeviceRowView: View {
     private var rowHelpText: String {
         let host = state.reachableHost.map { " (\($0))" } ?? ""
         if store.isConnected(device) { return L10n.tr("device.focus.help", device.name, host) }
+        if device.remote.kind != .sshOnly && state.viaTunnel {
+            if store.fallbackAppPath != nil {
+                return L10n.tr("device.fallback.help", store.fallbackAppLabel, device.name)
+            }
+            return L10n.tr("device.ssh.help", device.name)
+        }
         switch device.remote.kind {
         case .macScreen: return L10n.tr("device.screen.help", device.name, host)
         case .windowsRDP:

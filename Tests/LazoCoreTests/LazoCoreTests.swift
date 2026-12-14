@@ -605,5 +605,7 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertTrue(res.isOnline)
         XCTAssertEqual(res.reachableLabel, "tunnel-jump")
         XCTAssertTrue(res.sshPortOpen)
+        XCTAssertTrue(res.viaTunnel)
+        XCTAssertFalse(res.remotePortOpen)
     }
 }

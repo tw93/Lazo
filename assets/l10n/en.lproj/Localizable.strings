@@ -1,5 +1,6 @@
 "status.probing" = "Probing";
 "status.online" = "Online";
+"status.tunnel" = "Tunnel";
 "status.offline" = "Offline";
 "status.remote" = "Remote";
 "status.connected" = "Connected";
@@ -56,6 +57,7 @@
 "device.focus.help" = "Focus %@%@";
 "device.screen.help" = "Connect Screen Sharing to %@%@";
 "device.rdp.help" = "Open RDP to %@%@%@";
+"device.fallback.help" = "Open %@ for %@ (off-LAN)";
 "device.lease.help" = "Leased by %@ (%dm left): %@";
 
 "inbox.tab.inbox" = "Inbox";
