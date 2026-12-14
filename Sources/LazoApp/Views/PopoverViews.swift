@@ -344,8 +344,20 @@ struct LazoPopoverView: View {
                 } else {
                     ScrollView(.vertical, showsIndicators: true) {
                         listContent
+                            .padding(.bottom, 10)
                     }
                     .frame(height: 340)
+                    .mask(
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(
+                                colors: [.black, .clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: 14)
+                        }
+                    )
                 }
             }
         }
