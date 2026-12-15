@@ -69,7 +69,7 @@ public enum FileTransfer {
             rsh = SSHCommandBuilder.shellCommandString(from: sshParts)
         }
 
-        var argv = ["/usr/bin/rsync", "-a", "--partial", "--timeout=60", "-e", rsh]
+        var argv = ["/usr/bin/rsync", "-az", "--partial", "--timeout=60", "-e", rsh]
 
         switch direction {
         case .push:

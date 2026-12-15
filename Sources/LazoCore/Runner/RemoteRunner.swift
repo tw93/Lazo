@@ -93,8 +93,8 @@ public enum RemoteRunner {
             "mkdir -p \"$ROOT\"",
             "WORK=$(mktemp -d \"$ROOT/lazo-XXXXXX\")",
             "trap 'rm -rf \"$WORK\"' EXIT",
-            "cat > \"$WORK/payload.tar\"",
-            "tar -xf \"$WORK/payload.tar\" -C \"$WORK\"",
+            "cat > \"$WORK/payload.tar.gz\"",
+            "tar -xzf \"$WORK/payload.tar.gz\" -C \"$WORK\"",
             "git clone -q -c advice.detachedHead=false \"$WORK/repo.bundle\" \"$WORK/src\"",
             "cd \"$WORK/src\"",
             "if [ -s \"$WORK/dirty.patch\" ]; then git apply --allow-empty \"$WORK/dirty.patch\"; fi",
@@ -164,10 +164,10 @@ public enum RemoteRunner {
             try Data().write(to: untrackedTarURL)
         }
 
-        let payloadTarURL = tmpDir.appendingPathComponent("payload.tar")
+        let payloadTarURL = tmpDir.appendingPathComponent("payload.tar.gz")
         let (tCode, _, tErr) = try runCapture(
             executable: "/usr/bin/tar",
-            args: ["-C", tmpDir.path, "-cf", payloadTarURL.path, "repo.bundle", "dirty.patch", "untracked.tar"]
+            args: ["-C", tmpDir.path, "-czf", payloadTarURL.path, "repo.bundle", "dirty.patch", "untracked.tar"]
         )
         guard tCode == 0 else {
             throw RemoteRunnerError.bundleFailed(tErr)
@@ -208,7 +208,7 @@ public enum RemoteRunner {
             inPipe.fileHandleForWriting.write(stdinData)
             try? inPipe.fileHandleForWriting.close()
         } else {
-            proc.standardInput = FileHandle.standardInput
+            proc.standardInput = FileHandle.nullDevice
             try proc.run()
         }
         proc.waitUntilExit()

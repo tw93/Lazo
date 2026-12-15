@@ -18,6 +18,7 @@ final class FleetStore: ObservableObject {
     @Published var inboxItems: [InboxItem] = []
     @Published var decideItems: [InboxItem] = []
     @Published var deviceStatuses: [String: DeviceRuntimeStatus] = [:]
+    @Published var inboxUpdatedAt: Date? = nil
     @Published var pendingSyncCount: Int = 0
 
     @Published var isProbing: Bool = false
@@ -95,6 +96,7 @@ final class FleetStore: ObservableObject {
             inboxItems = []
             decideItems = []
             deviceStatuses = [:]
+            inboxUpdatedAt = nil
             pendingSyncCount = 0
             return
         }
@@ -102,6 +104,7 @@ final class FleetStore: ObservableObject {
         let inboxStore = InboxStore(config: inboxCfg)
         let doc = inboxStore.load()
         deviceStatuses = doc.deviceStatuses ?? [:]
+        inboxUpdatedAt = doc.updatedAt > 0 ? Date(timeIntervalSince1970: doc.updatedAt) : nil
         pendingSyncCount = inboxStore.pendingAckCount()
 
         let sorted = doc.items.sorted { a, b in
@@ -111,6 +114,14 @@ final class FleetStore: ObservableObject {
         }
         decideItems = sorted.filter { $0.source == "decide_cli" }
         inboxItems = sorted.filter { $0.source != "decide_cli" }
+    }
+
+    func freshRuntimeStatus(for deviceID: String, maxAge: TimeInterval = 300, now: Date = Date()) -> DeviceRuntimeStatus? {
+        guard states[deviceID]?.isOnline == true else { return nil }
+        guard let updatedAt = inboxUpdatedAt else { return nil }
+        let age = now.timeIntervalSince(updatedAt)
+        guard age >= 0 && age <= maxAge else { return nil }
+        return deviceStatuses[deviceID]
     }
 
     private func startWatchingDirectories() {

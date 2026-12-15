@@ -155,6 +155,8 @@ final class LazoCoreTests: XCTestCase {
             command: ["swift", "test"]
         )
         XCTAssertTrue(script.contains("trap 'rm -rf \"$WORK\"' EXIT"))
+        XCTAssertTrue(script.contains("payload.tar.gz"))
+        XCTAssertTrue(script.contains("tar -xzf"))
         XCTAssertTrue(script.contains("export FOO='bar baz'"))
         XCTAssertTrue(script.contains("swift test"))
 
@@ -371,6 +373,7 @@ final class LazoCoreTests: XCTestCase {
             reachableHost: "192.0.2.10"
         )
         XCTAssertEqual(pushArgv[0], "/usr/bin/rsync")
+        XCTAssertTrue(pushArgv.contains("-az"))
         XCTAssertTrue(pushArgv.contains("--partial"))
         XCTAssertEqual(pushArgv.last, "alice@192.0.2.10:/tmp/out/")
 
@@ -835,5 +838,74 @@ final class LazoCoreTests: XCTestCase {
         let captured = try String(contentsOf: outFile, encoding: .utf8)
         XCTAssertTrue(captured.contains("\"id\":\"act:sync\""))
         XCTAssertTrue(captured.contains("\"note\":\"retry once\""))
+    }
+
+    func testPhoneControllerSingleSSHReadyScriptEndToEnd() throws {
+        // Fake iosctl that transitions: lock screen -> profile alert -> Home -> target app
+        let stateFile = tempDir.appendingPathComponent("mock-iosctl-step.txt")
+        try "0".write(to: stateFile, atomically: true, encoding: .utf8)
+        let logFile = tempDir.appendingPathComponent("mock-iosctl-calls.log")
+        let mockTool = tempDir.appendingPathComponent("mock-iosctl")
+        let mockScript = """
+        #!/usr/bin/env python3
+        import pathlib, sys
+        sf = pathlib.Path(\(String(reflecting: stateFile.path)))
+        lf = pathlib.Path(\(String(reflecting: logFile.path)))
+        step = int(sf.read_text().strip())
+        args = sys.argv[1:]
+        with lf.open("a") as f:
+            f.write(" ".join(args) + "\\n")
+        if args == ["observe"]:
+            if step == 0:
+                print('Lock Screen (com.apple.springboard), 750x1334, keyboard false, locked true, 1 elements in 0.1s')
+                print('  text    "按下主屏幕按钮来打开" {100 1200 500 40} [] tree')
+            elif step == 1:
+                print('SpringBoard (com.apple.springboard), 750x1334, keyboard false, locked false, 3 elements in 0.1s')
+                print('  text    "已下载描述文件" {100 400 550 60} [] tree')
+                print('  button  "关闭" {200 700 350 88} [] tree')
+                print('  button  "安装" {200 800 350 88} [] tree')
+            elif step == 2:
+                print('Home Screen (com.apple.springboard), 750x1334, keyboard false, locked false, 10 elements in 0.1s')
+                for i in range(10):
+                    print(f'  other   "Icon{i}" {{10 {i*50} 60 60}} [] tree')
+            else:
+                print('Demo (com.example.Demo), 750x1334, keyboard false, locked false, 2 elements in 0.1s')
+                print('  text    "Ready" {100 200 200 40} [] tree')
+                print('  button  "Go" {100 400 200 60} [] tree')
+        elif args[:2] == ["key", "home"]:
+            sf.write_text("1")
+        elif args[:1] == ["tap"]:
+            sf.write_text("2")
+        elif args[:2] == ["launch", "com.example.Demo"]:
+            sf.write_text("3")
+        """
+        try mockScript.write(to: mockTool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: mockTool.path)
+
+        let remoteCmd = PhoneController.buildRemoteReadyScript(
+            toolExpr: SSHCommandBuilder.shellQuote(mockTool.path),
+            udid: nil,
+            bundleID: "com.example.Demo",
+            maxRounds: 4
+        )
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-c", remoteCmd]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        try proc.run()
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+
+        XCTAssertEqual(proc.terminationStatus, 0, "stderr: \(String(data: errData, encoding: .utf8) ?? "")")
+        let payload = try PhoneController.parseRemoteReadyOutput(String(data: outData, encoding: .utf8) ?? "")
+        XCTAssertTrue(payload.woke)
+        XCTAssertEqual(payload.dismissed, ["关闭"])
+        let state = PhoneController.parseObserve(payload.raw)
+        XCTAssertEqual(state.bundleID, "com.example.Demo")
+        XCTAssertEqual(state.elements.count, 2)
     }
 }

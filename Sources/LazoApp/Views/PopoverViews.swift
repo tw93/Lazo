@@ -173,7 +173,7 @@ struct LazoPopoverView: View {
                             device: device,
                             state: store.states[device.id] ?? ProbeResult(),
                             lease: store.activeLeases[device.id],
-                            runtimeStatus: store.deviceStatuses[device.id],
+                            runtimeStatus: store.freshRuntimeStatus(for: device.id),
                             store: store,
                             onEdit: { panel = .edit(device) }
                         )

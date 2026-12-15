@@ -39,6 +39,8 @@ struct LazoCLI {
             return try await runOpen(args: args)
         case "ssh":
             return try await runSSH(args: args)
+        case "sh":
+            return try await runShell(args: args)
         case "lease":
             return try runLease(args: args)
         case "run":
@@ -333,7 +335,10 @@ struct LazoCLI {
             return 2
         }
 
-        let leaseKey = config.device(id: target)?.primaryLeaseKey ?? target
+        let matchedDevice = config.device(id: target)
+            ?? config.devices.first(where: { ($0.leaseNames ?? []).contains(target) })
+        let leaseKey = matchedDevice?.primaryLeaseKey ?? target
+        let historyDevice = matchedDevice?.id ?? target
         let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
 
         switch action {
@@ -347,29 +352,29 @@ struct LazoCLI {
 
         case "check":
             let outcome = try store.check(device: leaseKey, holder: holder)
-            return try reportLeaseOutcome(outcome, device: target, json: jsonOut)
+            return try reportLeaseOutcome(outcome, device: historyDevice, json: jsonOut)
 
         case "claim":
             let outcome = try store.claim(device: leaseKey, holder: holder, reason: reason, minutes: minutes, force: force)
-            let code = try reportLeaseOutcome(outcome, device: target, json: jsonOut)
-            historyStore.append(HistoryEntry(action: "lease.claim", device: target, holder: holder, detail: reason, exitCode: code))
+            let code = try reportLeaseOutcome(outcome, device: historyDevice, json: jsonOut)
+            historyStore.append(HistoryEntry(action: "lease.claim", device: historyDevice, holder: holder, detail: reason, exitCode: code))
             return code
 
         case "ensure":
             let outcome = try store.ensure(device: leaseKey, holder: holder, reason: reason, minutes: minutes)
-            let code = try reportLeaseOutcome(outcome, device: target, json: jsonOut)
+            let code = try reportLeaseOutcome(outcome, device: historyDevice, json: jsonOut)
             if case .acquired = outcome {
-                historyStore.append(HistoryEntry(action: "lease.ensure", device: target, holder: holder, detail: reason, exitCode: 0))
+                historyStore.append(HistoryEntry(action: "lease.ensure", device: historyDevice, holder: holder, detail: reason, exitCode: 0))
             } else if case .conflict = outcome {
-                historyStore.append(HistoryEntry(action: "lease.conflict", device: target, holder: holder, detail: reason, exitCode: 3))
+                historyStore.append(HistoryEntry(action: "lease.conflict", device: historyDevice, holder: holder, detail: reason, exitCode: 3))
             }
             return code
 
         case "release":
             let outcome = try store.release(device: leaseKey, holder: holder, force: force)
-            let code = try reportLeaseOutcome(outcome, device: target, json: jsonOut)
+            let code = try reportLeaseOutcome(outcome, device: historyDevice, json: jsonOut)
             if case .released(let wasHeld) = outcome, wasHeld {
-                historyStore.append(HistoryEntry(action: "lease.release", device: target, holder: holder, exitCode: 0))
+                historyStore.append(HistoryEntry(action: "lease.release", device: historyDevice, holder: holder, exitCode: 0))
             }
             return code
 
@@ -418,6 +423,110 @@ struct LazoCLI {
             let mins = max(1, rec.remainingSeconds() / 60)
             print("\(rec.device): holder=\(rec.holder) remaining=\(mins)m reason=\(rec.reason)")
         }
+    }
+
+    // MARK: - sh (lightweight remote shell command without git snapshot upload)
+
+    private static func runShell(args: [String]) async throws -> Int32 {
+        let head: [String]
+        let command: [String]
+        if let sep = args.firstIndex(of: "--") {
+            head = Array(args[..<sep])
+            command = Array(args[(sep + 1)...])
+        } else {
+            // Parse leading flags and device_id, then treat everything after device_id as the remote command.
+            var idx = 0
+            var parsedHead: [String] = []
+            var foundDevice = false
+            while idx < args.count {
+                let a = args[idx]
+                if a == "--lease" || a == "--reason" {
+                    parsedHead.append(a)
+                    if idx + 1 < args.count {
+                        parsedHead.append(args[idx + 1])
+                        idx += 2
+                    } else {
+                        idx += 1
+                    }
+                    continue
+                }
+                if a == "--force" || a == "--no-lease" {
+                    parsedHead.append(a)
+                    idx += 1
+                    continue
+                }
+                if !foundDevice && !a.hasPrefix("-") {
+                    parsedHead.append(a)
+                    foundDevice = true
+                    idx += 1
+                    break
+                }
+                break
+            }
+            head = parsedHead
+            command = Array(args[idx...])
+        }
+
+        let positional = positionalArgs(from: head, valueFlags: ["--lease", "--reason"])
+        guard let devId = positional.first, !command.isEmpty else {
+            fputs("Usage: lazo sh <device_id> [--lease N] [--force] [--] <command...>\n", stderr)
+            return 2
+        }
+
+        let config = try LazoConfigLoader.load()
+        guard let device = config.device(id: devId) else {
+            fputs("lazo: unknown device '\(devId)'\n", stderr)
+            return 2
+        }
+
+        let force = head.contains("--force")
+        let leaseMinutes = intFlag("--lease", in: head)
+        let reason = stringFlag("--reason", in: head) ?? "lazo sh: \(command.joined(separator: " "))"
+        let leaseStore = LeaseStore(config: config)
+        let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
+        let leaseKey = device.primaryLeaseKey
+        let holder = LeaseStore.resolveHolder()
+        var acquiredHere = false
+
+        if let leaseMinutes {
+            let outcome = try leaseStore.ensure(device: leaseKey, holder: holder, reason: reason, minutes: leaseMinutes)
+            switch outcome {
+            case .acquired:
+                acquiredHere = true
+            case .alreadyHeldBySelf:
+                break
+            case .conflict(let existing):
+                _ = try reportLeaseOutcome(.conflict(existing), device: device.id, json: false)
+                historyStore.append(HistoryEntry(action: "sh.conflict", device: device.id, holder: holder, detail: command.joined(separator: " "), exitCode: 3))
+                return 3
+            default:
+                break
+            }
+        }
+        defer {
+            if acquiredHere {
+                _ = try? leaseStore.release(device: leaseKey, holder: holder)
+            }
+        }
+
+        let start = Date()
+        let probe = await TCPProber.probeDevice(device, timeout: Double(config.probeTimeoutMs) / 1000.0)
+        let rc = try RemoteRunner.run(
+            device: device,
+            command: command,
+            reachableHost: probe.reachableHost,
+            options: RemoteRunner.Options(syncRepo: false, forceReadOnly: force)
+        )
+        let durationMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
+        historyStore.append(HistoryEntry(
+            action: "sh",
+            device: device.id,
+            holder: holder,
+            detail: command.joined(separator: " "),
+            exitCode: rc,
+            durationMs: durationMs
+        ))
+        return rc
     }
 
     // MARK: - run
@@ -1097,9 +1206,10 @@ struct LazoCLI {
           lazo mcp                                        Run on-demand stdio MCP server for coding agents
           lazo open <id> [--rfb|--high-perf]              Open native Screen Sharing, RDP, or SSH terminal
           lazo ssh <id> [-- <command...>]                 Open SSH in terminal or run a remote command
+          lazo sh <id> [--lease N] [--] <cmd>             Run a fast remote shell command without repo upload
           lazo wake <id> [--timeout 45]                   Wake a sleeping machine via WOL / Bonjour and wait for SSH
-          lazo push <id> <src...> <remote_dest>           Resumable rsync push with automatic retry
-          lazo pull <id> <remote_src...> <local_dest>     Resumable rsync pull with automatic retry
+          lazo push <id> <src...> <remote_dest>           Compressed resumable rsync push with automatic retry
+          lazo pull <id> <remote_src...> <local_dest>     Compressed resumable rsync pull with automatic retry
           lazo lease <claim|ensure|check|release|show>    Coordinate exclusive device/group leases across agents
           lazo run <id> [--lease 30] [--no-sync] -- <cmd> Sync git snapshot and run command cleanly on remote
           lazo phone [--on <id>] <ready|observe|tap-text|wait-text|shot|...>
