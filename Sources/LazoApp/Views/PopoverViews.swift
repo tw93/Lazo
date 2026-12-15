@@ -153,7 +153,6 @@ struct LazoPopoverView: View {
         .background(PopoverWindowSizeSync(targetSize: CGSize(width: 388, height: contentHeight)))
         .defaultPointerRoot()
         .focusEffectDisabled()
-        .animation(Sumi.Motion.standard, value: expandedItemID)
         .animation(Sumi.Motion.hover, value: store.toastMessage)
         .onAppear {
             store.refreshIfStale(force: false)
@@ -329,14 +328,20 @@ struct LazoPopoverView: View {
                             hasAgentHook: store.hasAgentHook,
                             onOpen: { store.openItem(item) },
                             onToggleExpand: {
-                                expandedItemID = (expandedItemID == item.id) ? nil : item.id
+                                withAnimation(Sumi.Motion.drawer) {
+                                    expandedItemID = (expandedItemID == item.id) ? nil : item.id
+                                }
                             },
                             onAck: { status, note in
-                                expandedItemID = nil
+                                withAnimation(Sumi.Motion.drawer) {
+                                    expandedItemID = nil
+                                }
                                 store.acknowledgeItem(item, status: status, note: note)
                             },
                             onDispatchAgent: { note in
-                                expandedItemID = nil
+                                withAnimation(Sumi.Motion.drawer) {
+                                    expandedItemID = nil
+                                }
                                 store.dispatchItemToAgent(item, note: note)
                             }
                         )
@@ -794,11 +799,13 @@ private struct InboxRowView: View {
                 .padding(.leading, 21.5)
                 .padding(.trailing, 10)
                 .padding(.bottom, 10)
+                .transition(.opacity)
                 .onAppear {
                     if noteText.isEmpty && !item.note.isEmpty { noteText = item.note }
-                    NSApp.activate(ignoringOtherApps: true)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                        fieldFocused = true
+                }
+                .onChange(of: fieldFocused) { _, focused in
+                    if focused {
+                        NSApp.activate(ignoringOtherApps: true)
                     }
                 }
             }
@@ -807,6 +814,7 @@ private struct InboxRowView: View {
             RoundedRectangle(cornerRadius: isExpanded ? 10 : Sumi.Radius.sm, style: .continuous)
                 .fill(isExpanded ? Sumi.Colors.drawerGround : (hovered ? Sumi.Colors.surfaceControl : .clear))
         )
+        .clipShape(RoundedRectangle(cornerRadius: isExpanded ? 10 : Sumi.Radius.sm, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: isExpanded ? 10 : Sumi.Radius.sm, style: .continuous)
                 .strokeBorder(isExpanded ? Sumi.Colors.hairline : .clear, lineWidth: 0.5)
@@ -847,15 +855,19 @@ private struct PopoverWindowSizeSync: NSViewRepresentable {
 
     final class SizeSyncView: NSView {
         var targetSize: CGSize = .zero
+        private var hasSyncedOnce = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            hasSyncedOnce = false
             syncWindowIfNeeded()
         }
 
         func syncWindowIfNeeded() {
             guard targetSize.width > 0, targetSize.height > 0, let window else { return }
             let desired = targetSize
+            let shouldAnimate = hasSyncedOnce && window.isVisible
+            hasSyncedOnce = true
             DispatchQueue.main.async { [weak window] in
                 guard let window else { return }
                 let currentContent = window.contentRect(forFrameRect: window.frame).size
@@ -869,7 +881,16 @@ private struct PopoverWindowSizeSync: NSViewRepresentable {
                     y: oldFrame.maxY - targetFrameSize.height
                 )
                 let newFrame = NSRect(origin: newOrigin, size: targetFrameSize)
-                window.setFrame(newFrame, display: true, animate: false)
+                if shouldAnimate {
+                    NSAnimationContext.runAnimationGroup { ctx in
+                        ctx.duration = 0.20
+                        ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                        ctx.allowsImplicitAnimation = true
+                        window.animator().setFrame(newFrame, display: true)
+                    }
+                } else {
+                    window.setFrame(newFrame, display: true, animate: false)
+                }
             }
         }
     }

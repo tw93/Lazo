@@ -69,7 +69,8 @@ enum Sumi {
 
     enum Motion {
         static let hover = Animation.easeOut(duration: 0.12)
-        static let standard = Animation.easeOut(duration: 0.25)
+        static let drawer = Animation.easeOut(duration: 0.20)
+        static let standard = Animation.easeOut(duration: 0.22)
     }
 
     enum TypeScale {
