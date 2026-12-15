@@ -21,6 +21,7 @@ final class FleetStore: ObservableObject {
     @Published var pendingSyncCount: Int = 0
 
     @Published var isProbing: Bool = false
+    @Published var isPullingInbox: Bool = false
     @Published var isDiscovering: Bool = false
     @Published var discoveredHosts: [DiscoveredHost] = []
     @Published var hasCompletedInitialScan: Bool = false
@@ -499,12 +500,15 @@ final class FleetStore: ObservableObject {
     func pullInboxIfStale(force: Bool = false) {
         guard let inboxCfg = config.inbox, inboxCfg.enabled,
               let pullCmd = inboxCfg.pullCommand, !pullCmd.isEmpty else { return }
-        if !force, Date().timeIntervalSince(lastPullAt) < 60 { return }
+        if isPullingInbox { return }
+        if !force, Date().timeIntervalSince(lastPullAt) < 15 { return }
         lastPullAt = Date()
+        isPullingInbox = true
         let store = InboxStore(config: inboxCfg)
         Task.detached(priority: .utility) {
             _ = store.pull()
             await MainActor.run {
+                self.isPullingInbox = false
                 self.reloadLocalState()
             }
         }

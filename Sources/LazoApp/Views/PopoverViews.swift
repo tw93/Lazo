@@ -225,9 +225,11 @@ struct LazoPopoverView: View {
             Button {
                 store.refreshIfStale(force: true)
             } label: {
+                let refreshing = store.isProbing || store.isPullingInbox
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(refreshHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                    .foregroundStyle(refreshing ? Sumi.Colors.accent : (refreshHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted))
+                    .opacity(refreshing ? 0.65 : 1.0)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(refreshHovered ? Sumi.Colors.surfaceControl : .clear))
                     .contentShape(Circle())
@@ -706,7 +708,7 @@ private struct InboxRowView: View {
                         .fill(Sumi.Colors.hairline)
                         .frame(height: 0.5)
 
-                    if !item.summary.isEmpty {
+                    if !item.summary.isEmpty && item.summary != metaLine {
                         Text(item.summary)
                             .font(Sumi.TypeScale.caption)
                             .foregroundStyle(Sumi.Colors.fgSecondary)
