@@ -852,25 +852,24 @@ private struct InboxDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
-                ZStack(alignment: .topLeading) {
-                    if noteText.isEmpty {
-                        Text(L10n.tr("inbox.note.placeholder"))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Sumi.Colors.fgMuted)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .allowsHitTesting(false)
-                    }
-                    TextEditor(text: $noteText)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Sumi.Colors.fgPrimary)
-                        .lineSpacing(3)
-                        .scrollContentBackground(.hidden)
-                        .focused($fieldFocused)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 7)
+                ScrollView(.vertical, showsIndicators: false) {
+                    TextField(
+                        "",
+                        text: $noteText,
+                        prompt: Text(L10n.tr("inbox.note.placeholder"))
+                            .foregroundStyle(Sumi.Colors.fgMuted.opacity(0.65)),
+                        axis: .vertical
+                    )
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Sumi.Colors.fgPrimary)
+                    .lineSpacing(3)
+                    .focused($fieldFocused)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 9)
                 }
-                .frame(minHeight: 88, maxHeight: .infinity)
+                .frame(minHeight: 88, maxHeight: .infinity, alignment: .topLeading)
                 .background(
                     RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                         .fill(Sumi.Colors.raised)
@@ -879,6 +878,10 @@ private struct InboxDetailView: View {
                     RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                         .strokeBorder(Sumi.Colors.fieldBorder, lineWidth: 0.5)
                 )
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    fieldFocused = true
+                }
 
                 HStack(spacing: Sumi.Spacing.inline) {
                     if item.source == "decide_cli" {
