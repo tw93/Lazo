@@ -76,6 +76,7 @@
 "inbox.action.send" = "Send";
 "inbox.action.agent" = "Fix with Agent";
 "inbox.action.agent_decide" = "Run with Agent";
+"inbox.back" = "Back";
 "toast.dispatching_agent" = "Dispatching to Agent…";
 "toast.dispatched_agent" = "Dispatched to Agent";
 "toast.agent_failed" = "Agent dispatch failed";

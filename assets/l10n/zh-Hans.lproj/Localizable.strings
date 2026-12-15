@@ -76,6 +76,7 @@
 "inbox.action.send" = "发给 Agent";
 "inbox.action.agent" = "交给 Agent";
 "inbox.action.agent_decide" = "交给 Agent";
+"inbox.back" = "返回";
 "toast.dispatching_agent" = "正在派给 Agent…";
 "toast.dispatched_agent" = "已交给 Agent 处理";
 "toast.agent_failed" = "派发 Agent 失败";

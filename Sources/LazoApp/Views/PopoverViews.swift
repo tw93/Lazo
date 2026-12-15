@@ -12,7 +12,7 @@ struct LazoPopoverView: View {
     }
 
     @ObservedObject var store: FleetStore
-    @State private var expandedItemID: String?
+    @State private var selectedInboxItemID: String?
     @State private var inboxTab: InboxTab = .inbox
     @State private var panel: ManagerPanel = .none
     @State private var addHovered = false
@@ -33,11 +33,111 @@ struct LazoPopoverView: View {
         activeTab == .inbox ? store.inboxItems : store.decideItems
     }
 
+    private var selectedInboxItem: InboxItem? {
+        guard let id = selectedInboxItemID else { return nil }
+        return store.inboxItems.first(where: { $0.id == id })
+            ?? store.decideItems.first(where: { $0.id == id })
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerBar
             sectionHairline
 
+            mainBody
+                .opacity(selectedInboxItem == nil ? 1 : 0)
+                .allowsHitTesting(selectedInboxItem == nil)
+                .overlay {
+                    if let item = selectedInboxItem {
+                        InboxDetailView(
+                            item: item,
+                            hasAgentHook: store.hasAgentHook,
+                            onBack: {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    selectedInboxItemID = nil
+                                }
+                            },
+                            onOpen: { store.openItem(item) },
+                            onAck: { status, note in
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    selectedInboxItemID = nil
+                                }
+                                store.acknowledgeItem(item, status: status, note: note)
+                            },
+                            onDispatchAgent: { note in
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    selectedInboxItemID = nil
+                                }
+                                store.dispatchItemToAgent(item, note: note)
+                            }
+                        )
+                        .transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.14), value: selectedInboxItemID)
+
+            if store.pendingSyncCount > 0 {
+                HStack(spacing: Sumi.Spacing.inline) {
+                    Circle()
+                        .fill(Sumi.Colors.warning)
+                        .frame(width: 5, height: 5)
+                    Text(L10n.tr("sync.pending", store.pendingSyncCount))
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgSecondary)
+                    Spacer(minLength: 0)
+                    Text(L10n.tr("sync.retry"))
+                        .font(Sumi.TypeScale.captionMedium)
+                        .foregroundStyle(retryHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.accent)
+                }
+                .padding(.horizontal, Sumi.Spacing.s4)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+                .onHover { retryHovered = $0 }
+                .pointingHandCursor()
+                .onTapGesture { store.flushPendingSync() }
+            }
+
+            if let toast = store.toastMessage {
+                HStack(spacing: Sumi.Spacing.inline) {
+                    Circle()
+                        .fill(store.toastIsSuccess ? Sumi.Colors.success : Sumi.Colors.warning)
+                        .frame(width: 5, height: 5)
+                    Text(toast)
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Sumi.Spacing.s4)
+                .padding(.vertical, Sumi.Spacing.inline)
+                .transition(.opacity)
+            }
+
+            sectionHairline
+            footerBar
+        }
+        .frame(width: 388)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Sumi.Colors.paper)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height.rounded(.up)
+        } action: { newHeight in
+            if newHeight > 0 && abs(contentHeight - newHeight) > 0.5 {
+                contentHeight = newHeight
+            }
+        }
+        .background(PopoverWindowSizeSync(targetSize: CGSize(width: 388, height: contentHeight)))
+        .defaultPointerRoot()
+        .focusEffectDisabled()
+        .animation(Sumi.Motion.hover, value: store.toastMessage)
+        .onAppear {
+            store.refreshIfStale(force: false)
+        }
+    }
+
+    @ViewBuilder
+    private var mainBody: some View {
+        VStack(alignment: .leading, spacing: 0) {
             if let err = store.configError {
                 configErrorBanner(err)
             } else if case .manualAdd = panel {
@@ -99,63 +199,6 @@ struct LazoPopoverView: View {
                 sectionHairline
                 inboxSection
             }
-
-            if store.pendingSyncCount > 0 {
-                HStack(spacing: Sumi.Spacing.inline) {
-                    Circle()
-                        .fill(Sumi.Colors.warning)
-                        .frame(width: 5, height: 5)
-                    Text(L10n.tr("sync.pending", store.pendingSyncCount))
-                        .font(Sumi.TypeScale.caption)
-                        .foregroundStyle(Sumi.Colors.fgSecondary)
-                    Spacer(minLength: 0)
-                    Text(L10n.tr("sync.retry"))
-                        .font(Sumi.TypeScale.captionMedium)
-                        .foregroundStyle(retryHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.accent)
-                }
-                .padding(.horizontal, Sumi.Spacing.s4)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-                .onHover { retryHovered = $0 }
-                .pointingHandCursor()
-                .onTapGesture { store.flushPendingSync() }
-            }
-
-            if let toast = store.toastMessage {
-                HStack(spacing: Sumi.Spacing.inline) {
-                    Circle()
-                        .fill(store.toastIsSuccess ? Sumi.Colors.success : Sumi.Colors.warning)
-                        .frame(width: 5, height: 5)
-                    Text(toast)
-                        .font(Sumi.TypeScale.caption)
-                        .foregroundStyle(Sumi.Colors.fgSecondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Sumi.Spacing.s4)
-                .padding(.vertical, Sumi.Spacing.inline)
-                .transition(.opacity)
-            }
-
-            sectionHairline
-            footerBar
-        }
-        .frame(width: 388)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(Sumi.Colors.paper)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height.rounded(.up)
-        } action: { newHeight in
-            if newHeight > 0 && abs(contentHeight - newHeight) > 0.5 {
-                contentHeight = newHeight
-            }
-        }
-        .background(PopoverWindowSizeSync(targetSize: CGSize(width: 388, height: contentHeight)))
-        .defaultPointerRoot()
-        .focusEffectDisabled()
-        .animation(Sumi.Motion.hover, value: store.toastMessage)
-        .onAppear {
-            store.refreshIfStale(force: false)
         }
     }
 
@@ -283,7 +326,7 @@ struct LazoPopoverView: View {
                     urgent: store.urgentInboxCount > 0,
                     selected: activeTab == .inbox
                 ) {
-                    expandedItemID = nil
+                    selectedInboxItemID = nil
                     inboxTab = .inbox
                 }
                 if !store.decideItems.isEmpty {
@@ -293,7 +336,7 @@ struct LazoPopoverView: View {
                         urgent: false,
                         selected: activeTab == .decide
                     ) {
-                        expandedItemID = nil
+                        selectedInboxItemID = nil
                         inboxTab = .decide
                     }
                 }
@@ -324,31 +367,14 @@ struct LazoPopoverView: View {
                     ForEach(shown) { item in
                         InboxRowView(
                             item: item,
-                            isExpanded: expandedItemID == item.id,
-                            hasAgentHook: store.hasAgentHook,
                             onOpen: { store.openItem(item) },
-                            onToggleExpand: {
-                                var tx = Transaction()
-                                tx.disablesAnimations = true
-                                withTransaction(tx) {
-                                    expandedItemID = (expandedItemID == item.id) ? nil : item.id
+                            onSelect: {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    selectedInboxItemID = item.id
                                 }
                             },
-                            onAck: { status, note in
-                                var tx = Transaction()
-                                tx.disablesAnimations = true
-                                withTransaction(tx) {
-                                    expandedItemID = nil
-                                }
-                                store.acknowledgeItem(item, status: status, note: note)
-                            },
-                            onDispatchAgent: { note in
-                                var tx = Transaction()
-                                tx.disablesAnimations = true
-                                withTransaction(tx) {
-                                    expandedItemID = nil
-                                }
-                                store.dispatchItemToAgent(item, note: note)
+                            onQuickDismiss: {
+                                store.acknowledgeItem(item, status: .drop, note: L10n.tr("inbox.action.dismiss"))
                             }
                         )
                     }
@@ -625,213 +651,91 @@ private struct DeviceRowView: View {
 
 private struct InboxRowView: View {
     let item: InboxItem
-    let isExpanded: Bool
-    let hasAgentHook: Bool
     let onOpen: () -> Void
-    let onToggleExpand: () -> Void
-    let onAck: (InboxStatus, String) -> Void
-    let onDispatchAgent: (String) -> Void
+    let onSelect: () -> Void
+    let onQuickDismiss: () -> Void
 
     @State private var hovered = false
     @State private var trailingHovered = false
-    @State private var openLinkHovered = false
-    @State private var drawerRevealed = false
-    @State private var noteText = ""
-    @FocusState private var fieldFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        HStack(alignment: .center, spacing: Sumi.Spacing.s2) {
             HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
-                HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 5.5, height: 5.5)
-                        .padding(.top, 6)
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 5.5, height: 5.5)
+                    .padding(.top, 5.5)
 
-                    VStack(alignment: .leading, spacing: 2.5) {
-                        Text(item.title)
-                            .font(Sumi.TypeScale.footnote)
-                            .foregroundStyle(item.status == .inProgress ? Sumi.Colors.fgSecondary : Sumi.Colors.fgPrimary)
-                            .lineLimit(isExpanded ? nil : 2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2.5) {
+                    Text(item.title)
+                        .font(Sumi.TypeScale.footnote)
+                        .foregroundStyle(item.status == .inProgress ? Sumi.Colors.fgSecondary : Sumi.Colors.fgPrimary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
 
-                        if !metaLine.isEmpty || item.status == .inProgress {
-                            HStack(spacing: 4) {
-                                if item.status == .inProgress {
-                                    Text(L10n.tr("inbox.in_progress"))
-                                        .font(Sumi.TypeScale.micro)
-                                        .foregroundStyle(Sumi.Colors.success)
-                                    if !metaLine.isEmpty {
-                                        Text("·")
-                                            .font(Sumi.TypeScale.caption)
-                                            .foregroundStyle(Sumi.Colors.fgFaint)
-                                    }
-                                }
+                    if !metaLine.isEmpty || item.status == .inProgress {
+                        HStack(spacing: 4) {
+                            if item.status == .inProgress {
+                                Text(L10n.tr("inbox.in_progress"))
+                                    .font(Sumi.TypeScale.micro)
+                                    .foregroundStyle(Sumi.Colors.success)
                                 if !metaLine.isEmpty {
-                                    Text(metaLine)
+                                    Text("·")
                                         .font(Sumi.TypeScale.caption)
-                                        .foregroundStyle(Sumi.Colors.fgMuted)
-                                        .lineLimit(1)
+                                        .foregroundStyle(Sumi.Colors.fgFaint)
                                 }
+                            }
+                            if !metaLine.isEmpty {
+                                Text(metaLine)
+                                    .font(Sumi.TypeScale.caption)
+                                    .foregroundStyle(Sumi.Colors.fgMuted)
+                                    .lineLimit(1)
                             }
                         }
                     }
-                    Spacer(minLength: 4)
                 }
-                .contentShape(Rectangle())
-                .pointingHandCursor()
-                .onTapGesture(perform: onToggleExpand)
-                .help(isExpanded ? L10n.tr("inbox.collapse.help") : L10n.tr("inbox.expand.help"))
-
-                if isExpanded {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(trailingHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(trailingHovered ? Sumi.Colors.surfaceRaised : .clear))
-                        .contentShape(Circle())
-                        .onHover { trailingHovered = $0 }
-                        .pointingHandCursor()
-                        .onTapGesture(perform: onToggleExpand)
-                        .help(L10n.tr("inbox.collapse.help"))
-                } else if item.source == "decide_cli" {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(trailingHovered ? Sumi.Colors.success : Sumi.Colors.fgMuted)
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(trailingHovered ? Sumi.Colors.successSoft : Sumi.Colors.surfaceControl))
-                        .contentShape(Circle())
-                        .onHover { trailingHovered = $0 }
-                        .pointingHandCursor()
-                        .onTapGesture { onAck(.drop, L10n.tr("inbox.action.dismiss")) }
-                        .help(L10n.tr("inbox.quick_dismiss.help"))
-                } else if item.destinationURL != nil {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(trailingHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(trailingHovered ? Sumi.Colors.surfaceRaised : .clear))
-                        .contentShape(Circle())
-                        .onHover { trailingHovered = $0 }
-                        .pointingHandCursor()
-                        .onTapGesture(perform: onOpen)
-                        .help(item.url ?? L10n.tr("inbox.open_link.help"))
-                }
+                Spacer(minLength: 4)
             }
-            .padding(.horizontal, Sumi.Spacing.s2)
-            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+            .pointingHandCursor()
+            .onTapGesture(perform: onSelect)
+            .help(L10n.tr("inbox.expand.help"))
 
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 10) {
-                    Rectangle()
-                        .fill(Sumi.Colors.hairline)
-                        .frame(height: 0.5)
-
-                    if !item.summary.isEmpty && item.summary != metaLine {
-                        Text(item.summary)
-                            .font(Sumi.TypeScale.caption)
-                            .foregroundStyle(Sumi.Colors.fgSecondary)
-                            .lineSpacing(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    TextField(
-                        "",
-                        text: $noteText,
-                        prompt: Text(L10n.tr("inbox.note.placeholder"))
-                            .foregroundStyle(Sumi.Colors.fgMuted),
-                        axis: .vertical
-                    )
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Sumi.Colors.fgPrimary)
-                    .lineSpacing(2)
-                    .lineLimit(1...3)
-                    .focused($fieldFocused)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
-                            .fill(Sumi.Colors.raised)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
-                            .strokeBorder(Sumi.Colors.fieldBorder, lineWidth: 0.5)
-                    )
-
-                    HStack(spacing: Sumi.Spacing.inline) {
-                        if item.source == "decide_cli" {
-                            SumiPillButton(title: L10n.tr("inbox.action.dismiss"), role: .cardNeutral) {
-                                onAck(.drop, noteText.isEmpty ? L10n.tr("inbox.action.dismiss") : noteText)
-                            }
-                            Spacer(minLength: 0)
-                            SumiPillButton(title: L10n.tr("inbox.action.approve"), role: .success) {
-                                onAck(.done, noteText.isEmpty ? L10n.tr("inbox.action.approve") : noteText)
-                            }
-                            if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                SumiPillButton(title: L10n.tr("inbox.action.decide"), role: .commit) {
-                                    onAck(.decide, noteText)
-                                }
-                            }
-                        } else {
-                            if item.destinationURL != nil {
-                                Text(L10n.tr("inbox.action.open"))
-                                    .font(Sumi.TypeScale.captionMedium)
-                                    .foregroundStyle(openLinkHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                                    .contentShape(Rectangle())
-                                    .onHover { openLinkHovered = $0 }
-                                    .pointingHandCursor()
-                                    .onTapGesture { onOpen() }
-                            }
-                            Spacer(minLength: 0)
-                            if hasAgentHook {
-                                SumiPillButton(
-                                    title: item.tier == .act ? L10n.tr("inbox.action.agent") : L10n.tr("inbox.action.agent_decide"),
-                                    role: .commit
-                                ) {
-                                    onDispatchAgent(noteText)
-                                }
-                            } else if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                SumiPillButton(title: L10n.tr("inbox.action.send"), role: .commit) {
-                                    onAck(.decide, noteText)
-                                }
-                            }
-                            SumiPillButton(title: L10n.tr("inbox.action.done"), role: .success) {
-                                onAck(.done, noteText)
-                            }
-                        }
-                    }
-                }
-                .padding(.leading, 21.5)
-                .padding(.trailing, 10)
-                .padding(.bottom, 10)
-                .opacity(drawerRevealed ? 1 : 0)
-                .onAppear {
-                    if noteText.isEmpty && !item.note.isEmpty { noteText = item.note }
-                    drawerRevealed = false
-                    withAnimation(.easeOut(duration: 0.12)) {
-                        drawerRevealed = true
-                    }
-                }
-                .onDisappear {
-                    drawerRevealed = false
-                }
-                .onChange(of: fieldFocused) { _, focused in
-                    if focused {
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                }
+            if item.source == "decide_cli" {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(trailingHovered ? Sumi.Colors.success : Sumi.Colors.fgMuted)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(trailingHovered ? Sumi.Colors.successSoft : Sumi.Colors.surfaceControl))
+                    .contentShape(Circle())
+                    .onHover { trailingHovered = $0 }
+                    .pointingHandCursor()
+                    .onTapGesture(perform: onQuickDismiss)
+                    .help(L10n.tr("inbox.quick_dismiss.help"))
+            } else if item.destinationURL != nil {
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(trailingHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(trailingHovered ? Sumi.Colors.surfaceRaised : .clear))
+                    .contentShape(Circle())
+                    .onHover { trailingHovered = $0 }
+                    .pointingHandCursor()
+                    .onTapGesture(perform: onOpen)
+                    .help(item.url ?? L10n.tr("inbox.open_link.help"))
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(hovered ? Sumi.Colors.fgSecondary : Sumi.Colors.fgFaint)
+                    .frame(width: 24, height: 24)
             }
         }
+        .padding(.horizontal, Sumi.Spacing.s2)
+        .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: isExpanded ? 10 : Sumi.Radius.sm, style: .continuous)
-                .fill(isExpanded ? Sumi.Colors.drawerGround : (hovered ? Sumi.Colors.surfaceControl : .clear))
-        )
-        .clipShape(RoundedRectangle(cornerRadius: isExpanded ? 10 : Sumi.Radius.sm, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: isExpanded ? 10 : Sumi.Radius.sm, style: .continuous)
-                .strokeBorder(isExpanded ? Sumi.Colors.hairline : .clear, lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                .fill(hovered ? Sumi.Colors.surfaceControl : .clear)
         )
         .onHover { hovered = $0 }
         .animation(Sumi.Motion.hover, value: hovered)
@@ -847,6 +751,178 @@ private struct InboxRowView: View {
             return "\(item.note) · \(item.detail)"
         }
         return item.note.isEmpty ? item.detail : item.note
+    }
+}
+
+/// In-place detail panel rendered inside the popover's existing frame so clicking an Inbox item
+/// never resizes or shifts the MenuBarExtra NSWindow.
+private struct InboxDetailView: View {
+    let item: InboxItem
+    let hasAgentHook: Bool
+    let onBack: () -> Void
+    let onOpen: () -> Void
+    let onAck: (InboxStatus, String) -> Void
+    let onDispatchAgent: (String) -> Void
+
+    @State private var backHovered = false
+    @State private var openHovered = false
+    @State private var noteText = ""
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Sumi.Spacing.s2) {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text(L10n.tr("inbox.back"))
+                        .font(Sumi.TypeScale.captionMedium)
+                }
+                .foregroundStyle(backHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+                .onHover { backHovered = $0 }
+                .pointingHandCursor()
+                .onTapGesture(perform: onBack)
+
+                Spacer(minLength: 0)
+
+                if item.destinationURL != nil {
+                    Text(L10n.tr("inbox.action.open"))
+                        .font(Sumi.TypeScale.captionMedium)
+                        .foregroundStyle(openHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                        .onHover { openHovered = $0 }
+                        .pointingHandCursor()
+                        .onTapGesture(perform: onOpen)
+                }
+            }
+            .padding(.horizontal, Sumi.Spacing.s4)
+            .padding(.vertical, 8)
+
+            Rectangle()
+                .fill(Sumi.Colors.hairline)
+                .frame(height: 0.5)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
+                    HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: 6, height: 6)
+                            .padding(.top, 5.5)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.title)
+                                .font(Sumi.TypeScale.body)
+                                .foregroundStyle(Sumi.Colors.fgPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !item.detail.isEmpty {
+                                Text(item.detail)
+                                    .font(Sumi.TypeScale.caption)
+                                    .foregroundStyle(Sumi.Colors.fgMuted)
+                            }
+                        }
+                    }
+
+                    if !item.summary.isEmpty && item.summary != item.detail {
+                        Text(item.summary)
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(Sumi.Colors.fgSecondary)
+                            .lineSpacing(3.5)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                                    .fill(Sumi.Colors.drawerGround)
+                            )
+                    }
+                }
+                .padding(.horizontal, Sumi.Spacing.s4)
+                .padding(.vertical, Sumi.Spacing.s3)
+            }
+            .frame(maxHeight: .infinity)
+
+            VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
+                TextField(
+                    "",
+                    text: $noteText,
+                    prompt: Text(L10n.tr("inbox.note.placeholder"))
+                        .foregroundStyle(Sumi.Colors.fgMuted),
+                    axis: .vertical
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(Sumi.Colors.fgPrimary)
+                .lineSpacing(2)
+                .lineLimit(1...3)
+                .focused($fieldFocused)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                        .fill(Sumi.Colors.raised)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                        .strokeBorder(Sumi.Colors.fieldBorder, lineWidth: 0.5)
+                )
+
+                HStack(spacing: Sumi.Spacing.inline) {
+                    if item.source == "decide_cli" {
+                        SumiPillButton(title: L10n.tr("inbox.action.dismiss"), role: .cardNeutral) {
+                            onAck(.drop, noteText.isEmpty ? L10n.tr("inbox.action.dismiss") : noteText)
+                        }
+                        Spacer(minLength: 0)
+                        SumiPillButton(title: L10n.tr("inbox.action.approve"), role: .success) {
+                            onAck(.done, noteText.isEmpty ? L10n.tr("inbox.action.approve") : noteText)
+                        }
+                        if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            SumiPillButton(title: L10n.tr("inbox.action.decide"), role: .commit) {
+                                onAck(.decide, noteText)
+                            }
+                        }
+                    } else {
+                        Spacer(minLength: 0)
+                        if hasAgentHook {
+                            SumiPillButton(
+                                title: item.tier == .act ? L10n.tr("inbox.action.agent") : L10n.tr("inbox.action.agent_decide"),
+                                role: .commit
+                            ) {
+                                onDispatchAgent(noteText)
+                            }
+                        } else if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            SumiPillButton(title: L10n.tr("inbox.action.send"), role: .commit) {
+                                onAck(.decide, noteText)
+                            }
+                        }
+                        SumiPillButton(title: L10n.tr("inbox.action.done"), role: .success) {
+                            onAck(.done, noteText)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, Sumi.Spacing.s4)
+            .padding(.bottom, Sumi.Spacing.s3)
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Sumi.Colors.paper)
+        .onAppear {
+            if noteText.isEmpty && !item.note.isEmpty { noteText = item.note }
+        }
+        .onChange(of: fieldFocused) { _, focused in
+            if focused {
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+    }
+
+    private var dotColor: Color {
+        if item.status == .inProgress { return Sumi.Colors.success }
+        return item.tier == .act ? Sumi.Colors.danger : Sumi.Colors.warning
     }
 }
 
