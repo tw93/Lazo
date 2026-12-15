@@ -313,6 +313,7 @@ public struct InboxConfig: Codable, Sendable, Equatable {
     public var pullCommand: [String]?
     public var ackCommand: [String]?
     public var flushCommand: [String]?
+    public var agentCommand: [String]?
     public var runtimeStatusCommand: [String]?
     public var logCommand: [String]?
     public var moreURL: String?
@@ -324,6 +325,7 @@ public struct InboxConfig: Codable, Sendable, Equatable {
         case pullCommand = "pull_command"
         case ackCommand = "ack_command"
         case flushCommand = "flush_command"
+        case agentCommand = "agent_command"
         case runtimeStatusCommand = "runtime_status_command"
         case logCommand = "log_command"
         case moreURL = "more_url"
@@ -336,6 +338,7 @@ public struct InboxConfig: Codable, Sendable, Equatable {
         pullCommand: [String]? = nil,
         ackCommand: [String]? = nil,
         flushCommand: [String]? = nil,
+        agentCommand: [String]? = nil,
         runtimeStatusCommand: [String]? = nil,
         logCommand: [String]? = nil,
         moreURL: String? = nil
@@ -346,6 +349,7 @@ public struct InboxConfig: Codable, Sendable, Equatable {
         self.pullCommand = pullCommand
         self.ackCommand = ackCommand
         self.flushCommand = flushCommand
+        self.agentCommand = agentCommand
         self.runtimeStatusCommand = runtimeStatusCommand
         self.logCommand = logCommand
         self.moreURL = moreURL
@@ -407,6 +411,7 @@ public struct RemoteLeaseConfig: Codable, Sendable, Equatable {
 
 public struct LazoConfig: Codable, Sendable, Equatable {
     public var version: Int
+    public var language: String?
     public var terminal: String
     public var leasesDir: String
     public var leasesRemote: RemoteLeaseConfig?
@@ -419,6 +424,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case version
+        case language
         case terminal
         case leasesDir = "leases_dir"
         case leasesRemote = "leases_remote"
@@ -432,6 +438,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
 
     public init(
         version: Int = 1,
+        language: String? = nil,
         terminal: String = "auto",
         leasesDir: String = LazoPaths.defaultLeasesDir,
         leasesRemote: RemoteLeaseConfig? = nil,
@@ -443,6 +450,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
         inbox: InboxConfig? = nil
     ) {
         self.version = version
+        self.language = language
         self.terminal = terminal
         self.leasesDir = leasesDir
         self.leasesRemote = leasesRemote
@@ -457,6 +465,7 @@ public struct LazoConfig: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        self.language = try c.decodeIfPresent(String.self, forKey: .language)
         self.terminal = try c.decodeIfPresent(String.self, forKey: .terminal) ?? "auto"
         self.leasesDir = try c.decodeIfPresent(String.self, forKey: .leasesDir) ?? LazoPaths.defaultLeasesDir
         self.leasesRemote = try c.decodeIfPresent(RemoteLeaseConfig.self, forKey: .leasesRemote)

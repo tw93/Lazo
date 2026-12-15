@@ -58,6 +58,11 @@ final class FleetStore: ObservableObject {
         config.isInboxEnabled && (!inboxItems.isEmpty || !decideItems.isEmpty || pendingSyncCount > 0)
     }
 
+    var hasAgentHook: Bool {
+        guard let cmd = config.inbox?.agentCommand else { return false }
+        return !cmd.isEmpty
+    }
+
     var fallbackAppPath: String? {
         guard let p = config.fallbackApp, !p.isEmpty else { return nil }
         return LazoPaths.expandTilde(p)
@@ -78,6 +83,7 @@ final class FleetStore: ObservableObject {
         config = loaded.config
         configExists = loaded.exists
         configError = loaded.error
+        L10n.reload(language: config.language)
         reloadLocalState()
     }
 
@@ -554,6 +560,45 @@ final class FleetStore: ObservableObject {
                     self.showToast(L10n.tr("toast.saved_offline"), success: true)
                 } else {
                     self.showToast(L10n.tr("toast.synced"), success: true)
+                }
+                self.reloadLocalState()
+            }
+        }
+    }
+
+    func dispatchItemToAgent(_ item: InboxItem, note: String) {
+        guard let inboxCfg = config.inbox, inboxCfg.enabled,
+              let cmd = inboxCfg.agentCommand, !cmd.isEmpty else { return }
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Optimistic feedback: mark in progress while the agent hook takes over
+        if let idx = inboxItems.firstIndex(where: { $0.id == item.id }) {
+            inboxItems[idx].status = .inProgress
+            if !trimmed.isEmpty { inboxItems[idx].note = trimmed }
+        }
+        showToast(L10n.tr("toast.dispatching_agent"), success: true)
+
+        let payload = InboxAgentPayload(
+            id: item.id,
+            tier: item.tier,
+            title: item.effectiveRawTitle,
+            summary: item.summary,
+            detail: item.detail,
+            url: item.url,
+            deviceId: item.deviceId,
+            note: trimmed,
+            rawKeys: item.effectiveRawKeys,
+            source: item.source
+        )
+        let store = InboxStore(config: inboxCfg)
+        Task.detached(priority: .userInitiated) {
+            let res = store.dispatchToAgent(payload)
+            await MainActor.run {
+                if let res, res.exitCode == 0 {
+                    let msg = res.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.showToast(msg.isEmpty ? L10n.tr("toast.dispatched_agent") : String(msg.prefix(48)), success: true)
+                } else {
+                    self.showToast(L10n.tr("toast.agent_failed"), success: false)
                 }
                 self.reloadLocalState()
             }

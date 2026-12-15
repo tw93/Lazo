@@ -74,6 +74,11 @@
 "inbox.action.in_progress" = "处理中";
 "inbox.action.done" = "已完成";
 "inbox.action.send" = "发给 Agent";
+"inbox.action.agent" = "交给 Agent";
+"inbox.action.agent_decide" = "交给 Agent";
+"toast.dispatching_agent" = "正在派给 Agent…";
+"toast.dispatched_agent" = "已交给 Agent 处理";
+"toast.agent_failed" = "派发 Agent 失败";
 "inbox.expand.help" = "点击展开详情并处置";
 "inbox.collapse.help" = "收起";
 "inbox.quick_dismiss.help" = "一键标记已处理并移出列表";

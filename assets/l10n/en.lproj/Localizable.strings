@@ -74,6 +74,11 @@
 "inbox.action.in_progress" = "In Progress";
 "inbox.action.done" = "Done";
 "inbox.action.send" = "Send";
+"inbox.action.agent" = "Fix with Agent";
+"inbox.action.agent_decide" = "Run with Agent";
+"toast.dispatching_agent" = "Dispatching to Agent…";
+"toast.dispatched_agent" = "Dispatched to Agent";
+"toast.agent_failed" = "Agent dispatch failed";
 "inbox.expand.help" = "Expand to view details and act";
 "inbox.collapse.help" = "Collapse";
 "inbox.quick_dismiss.help" = "Mark resolved and remove";

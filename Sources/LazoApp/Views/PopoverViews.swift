@@ -326,6 +326,7 @@ struct LazoPopoverView: View {
                         InboxRowView(
                             item: item,
                             isExpanded: expandedItemID == item.id,
+                            hasAgentHook: store.hasAgentHook,
                             onOpen: { store.openItem(item) },
                             onToggleExpand: {
                                 expandedItemID = (expandedItemID == item.id) ? nil : item.id
@@ -333,6 +334,10 @@ struct LazoPopoverView: View {
                             onAck: { status, note in
                                 expandedItemID = nil
                                 store.acknowledgeItem(item, status: status, note: note)
+                            },
+                            onDispatchAgent: { note in
+                                expandedItemID = nil
+                                store.dispatchItemToAgent(item, note: note)
                             }
                         )
                     }
@@ -610,12 +615,15 @@ private struct DeviceRowView: View {
 private struct InboxRowView: View {
     let item: InboxItem
     let isExpanded: Bool
+    let hasAgentHook: Bool
     let onOpen: () -> Void
     let onToggleExpand: () -> Void
     let onAck: (InboxStatus, String) -> Void
+    let onDispatchAgent: (String) -> Void
 
     @State private var hovered = false
     @State private var trailingHovered = false
+    @State private var openLinkHovered = false
     @State private var noteText = ""
     @FocusState private var fieldFocused: Bool
 
@@ -726,11 +734,11 @@ private struct InboxRowView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                     .foregroundStyle(Sumi.Colors.fgPrimary)
-                    .lineSpacing(2.5)
-                    .lineLimit(2...4)
+                    .lineSpacing(2)
+                    .lineLimit(1...3)
                     .focused($fieldFocused)
                     .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 6)
                     .background(
                         RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                             .fill(Sumi.Colors.raised)
@@ -756,19 +764,29 @@ private struct InboxRowView: View {
                             }
                         } else {
                             if item.destinationURL != nil {
-                                SumiPillButton(title: L10n.tr("inbox.action.open"), role: .cardNeutral) { onOpen() }
-                            }
-                            SumiPillButton(title: L10n.tr("inbox.action.in_progress"), role: .cardNeutral) {
-                                onAck(.inProgress, noteText)
+                                Text(L10n.tr("inbox.action.open"))
+                                    .font(Sumi.TypeScale.captionMedium)
+                                    .foregroundStyle(openLinkHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                                    .contentShape(Rectangle())
+                                    .onHover { openLinkHovered = $0 }
+                                    .pointingHandCursor()
+                                    .onTapGesture { onOpen() }
                             }
                             Spacer(minLength: 0)
-                            SumiPillButton(title: L10n.tr("inbox.action.done"), role: .success) {
-                                onAck(.done, noteText)
-                            }
-                            if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            if hasAgentHook {
+                                SumiPillButton(
+                                    title: item.tier == .act ? L10n.tr("inbox.action.agent") : L10n.tr("inbox.action.agent_decide"),
+                                    role: .commit
+                                ) {
+                                    onDispatchAgent(noteText)
+                                }
+                            } else if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 SumiPillButton(title: L10n.tr("inbox.action.send"), role: .commit) {
                                     onAck(.decide, noteText)
                                 }
+                            }
+                            SumiPillButton(title: L10n.tr("inbox.action.done"), role: .success) {
+                                onAck(.done, noteText)
                             }
                         }
                     }

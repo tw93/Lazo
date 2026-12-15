@@ -165,6 +165,60 @@ public struct InboxAckPayload: Codable, Sendable, Equatable {
     }
 }
 
+public struct InboxAgentPayload: Codable, Sendable, Equatable {
+    public var id: String
+    public var tier: InboxTier
+    public var title: String
+    public var summary: String
+    public var detail: String
+    public var url: String?
+    public var deviceId: String?
+    public var note: String
+    public var rawKeys: [String]
+    public var source: String
+    public var dispatchedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case tier
+        case title
+        case summary
+        case detail
+        case url
+        case deviceId = "device_id"
+        case note
+        case rawKeys = "raw_keys"
+        case source
+        case dispatchedAt = "dispatched_at"
+    }
+
+    public init(
+        id: String,
+        tier: InboxTier,
+        title: String,
+        summary: String,
+        detail: String,
+        url: String? = nil,
+        deviceId: String? = nil,
+        note: String = "",
+        rawKeys: [String] = [],
+        source: String = "triage",
+        dispatchedAt: String = LeaseDateCoding.format(Date())
+    ) {
+        self.id = id
+        self.tier = tier
+        self.title = title
+        self.summary = summary
+        self.detail = detail
+        self.url = url
+        self.deviceId = deviceId
+        self.note = note
+        self.rawKeys = rawKeys
+        self.source = source
+        self.dispatchedAt = dispatchedAt
+    }
+}
+
 public struct HookRunResult: Sendable, Equatable {
     public var exitCode: Int32
     public var stdout: String
@@ -277,6 +331,14 @@ public struct InboxStore: Sendable {
             try? enqueueAck(payload)
         }
         return result
+    }
+
+    public func dispatchToAgent(_ payload: InboxAgentPayload) -> HookRunResult? {
+        guard let cmd = config.agentCommand, !cmd.isEmpty else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let data = (try? encoder.encode(payload)) ?? Data()
+        return Self.runHook(argv: cmd, stdinData: data)
     }
 
     public func flushQueue() -> HookRunResult? {

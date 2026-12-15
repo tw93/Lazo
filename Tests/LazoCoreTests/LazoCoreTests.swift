@@ -800,4 +800,40 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertTrue(diff.contains("+ text \"Connected\""))
         XCTAssertTrue(diff.contains("- button \"确认支付\""))
     }
+
+    func testInboxAgentDispatchHookAndLanguageConfig() throws {
+        let outFile = tempDir.appendingPathComponent("agent-payload.json")
+        let hookScript = tempDir.appendingPathComponent("agent-hook.sh")
+        try "#!/bin/sh\ncat > \"\(outFile.path)\"\necho \"AGENT_OK\"\n".write(to: hookScript, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hookScript.path)
+
+        let cfg = LazoConfig(
+            language: "zh-Hans",
+            inbox: InboxConfig(
+                enabled: true,
+                stateFile: tempDir.appendingPathComponent("inbox.json").path,
+                agentCommand: [hookScript.path]
+            )
+        )
+        let cfgURL = tempDir.appendingPathComponent("config.json")
+        try LazoConfigLoader.save(cfg, to: cfgURL)
+        let loaded = try LazoConfigLoader.load(from: cfgURL)
+        XCTAssertEqual(loaded.language, "zh-Hans")
+        XCTAssertEqual(loaded.inbox?.agentCommand, [hookScript.path])
+
+        let store = InboxStore(config: try XCTUnwrap(loaded.inbox))
+        let res = try XCTUnwrap(store.dispatchToAgent(InboxAgentPayload(
+            id: "act:sync",
+            tier: .act,
+            title: "Sync failed",
+            summary: "EOF",
+            detail: "log",
+            note: "retry once"
+        )))
+        XCTAssertEqual(res.exitCode, 0)
+        XCTAssertTrue(res.stdout.contains("AGENT_OK"))
+        let captured = try String(contentsOf: outFile, encoding: .utf8)
+        XCTAssertTrue(captured.contains("\"id\":\"act:sync\""))
+        XCTAssertTrue(captured.contains("\"note\":\"retry once\""))
+    }
 }
