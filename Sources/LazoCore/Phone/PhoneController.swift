@@ -448,6 +448,7 @@ public enum PhoneController {
             raw = run_iosctl("observe")
             bundle, locked, elems = parse_observe(raw)
 
+        last_tap = None
         for _ in range(max_rounds):
             if is_lock(bundle, locked, elems):
                 run_iosctl("key", "home")
@@ -460,6 +461,12 @@ public enum PhoneController {
             if not btn:
                 break
             cx, cy = btn[2] + btn[4] // 2, btn[3] + btn[5] // 2
+            sig = (btn[1], cx, cy)
+            if sig == last_tap:
+                # SpringBoard ignored the synthetic tap (e.g. protected profile alert); stop looping.
+                sys.stderr.write(f"lazo phone: alert '{btn[1]}' did not dismiss after tap (protected iOS system modal)\\n")
+                break
+            last_tap = sig
             run_iosctl("tap", str(cx), str(cy))
             dismissed.append(btn[1])
             time.sleep(0.8)
