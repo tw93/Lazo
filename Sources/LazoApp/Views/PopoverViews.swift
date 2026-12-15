@@ -328,18 +328,24 @@ struct LazoPopoverView: View {
                             hasAgentHook: store.hasAgentHook,
                             onOpen: { store.openItem(item) },
                             onToggleExpand: {
-                                withAnimation(Sumi.Motion.drawer) {
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) {
                                     expandedItemID = (expandedItemID == item.id) ? nil : item.id
                                 }
                             },
                             onAck: { status, note in
-                                withAnimation(Sumi.Motion.drawer) {
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) {
                                     expandedItemID = nil
                                 }
                                 store.acknowledgeItem(item, status: status, note: note)
                             },
                             onDispatchAgent: { note in
-                                withAnimation(Sumi.Motion.drawer) {
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) {
                                     expandedItemID = nil
                                 }
                                 store.dispatchItemToAgent(item, note: note)
@@ -629,6 +635,7 @@ private struct InboxRowView: View {
     @State private var hovered = false
     @State private var trailingHovered = false
     @State private var openLinkHovered = false
+    @State private var drawerRevealed = false
     @State private var noteText = ""
     @FocusState private var fieldFocused: Bool
 
@@ -799,9 +806,16 @@ private struct InboxRowView: View {
                 .padding(.leading, 21.5)
                 .padding(.trailing, 10)
                 .padding(.bottom, 10)
-                .transition(.opacity)
+                .opacity(drawerRevealed ? 1 : 0)
                 .onAppear {
                     if noteText.isEmpty && !item.note.isEmpty { noteText = item.note }
+                    drawerRevealed = false
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        drawerRevealed = true
+                    }
+                }
+                .onDisappear {
+                    drawerRevealed = false
                 }
                 .onChange(of: fieldFocused) { _, focused in
                     if focused {
@@ -855,43 +869,30 @@ private struct PopoverWindowSizeSync: NSViewRepresentable {
 
     final class SizeSyncView: NSView {
         var targetSize: CGSize = .zero
-        private var hasSyncedOnce = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            hasSyncedOnce = false
             syncWindowIfNeeded()
         }
 
         func syncWindowIfNeeded() {
             guard targetSize.width > 0, targetSize.height > 0, let window else { return }
             let desired = targetSize
-            let shouldAnimate = hasSyncedOnce && window.isVisible
-            hasSyncedOnce = true
-            DispatchQueue.main.async { [weak window] in
-                guard let window else { return }
-                let currentContent = window.contentRect(forFrameRect: window.frame).size
-                guard abs(currentContent.height - desired.height) > 1 || abs(currentContent.width - desired.width) > 1 else {
-                    return
-                }
-                let oldFrame = window.frame
-                let targetFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: desired)).size
-                let newOrigin = NSPoint(
-                    x: oldFrame.origin.x,
-                    y: oldFrame.maxY - targetFrameSize.height
-                )
-                let newFrame = NSRect(origin: newOrigin, size: targetFrameSize)
-                if shouldAnimate {
-                    NSAnimationContext.runAnimationGroup { ctx in
-                        ctx.duration = 0.20
-                        ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                        ctx.allowsImplicitAnimation = true
-                        window.animator().setFrame(newFrame, display: true)
-                    }
-                } else {
-                    window.setFrame(newFrame, display: true, animate: false)
-                }
+            let currentContent = window.contentRect(forFrameRect: window.frame).size
+            guard abs(currentContent.height - desired.height) > 0.5 || abs(currentContent.width - desired.width) > 0.5 else {
+                return
             }
+            let oldFrame = window.frame
+            let targetFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: desired)).size
+            let newOrigin = NSPoint(
+                x: oldFrame.origin.x,
+                y: oldFrame.maxY - targetFrameSize.height
+            )
+            let newFrame = NSRect(origin: newOrigin, size: targetFrameSize)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            window.setFrame(newFrame, display: true, animate: false)
+            CATransaction.commit()
         }
     }
 }

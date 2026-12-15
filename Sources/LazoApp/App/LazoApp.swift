@@ -119,18 +119,10 @@ struct LazoApp: App {
         MenuBarExtra {
             LazoPopoverView(store: store)
         } label: {
-            HStack(spacing: 3) {
-                if store.urgentInboxCount > 0 {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                } else if let logo = Self.menuBarLogo {
-                    Image(nsImage: logo)
-                } else {
-                    Image(systemName: "link.circle")
-                }
-                if store.unreadInboxCount > 0 {
-                    Text("\(store.unreadInboxCount)")
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                }
+            if let logo = Self.menuBarLogo {
+                Image(nsImage: logo)
+            } else {
+                Image(systemName: "link.circle")
             }
         }
         .menuBarExtraStyle(.window)
