@@ -163,6 +163,8 @@ final class LazoCoreTests: XCTestCase {
         let invoker = RemoteRunner.buildRemoteInvoker(encodedScript: "ZWNobyBoaQ==")
         XCTAssertTrue(invoker.hasPrefix("/bin/bash -c "))
         XCTAssertFalse(invoker.contains("| /bin/bash -s"))
+        XCTAssertEqual(RemoteRunner.formatNoSyncCommand(["echo hi; hostname"]), "echo hi; hostname")
+        XCTAssertEqual(RemoteRunner.formatNoSyncCommand(["ls", "-la", "/tmp/a b"]), "ls -la '/tmp/a b'")
 
         let readOnlyDev = DeviceConfig(
             id: "air",

@@ -68,15 +68,20 @@ public enum TCPProber {
                 for (index, endpoint) in device.hosts.enumerated() {
                     let host = endpoint.address
                     let label = endpoint.label
+                    let endpointPort = endpoint.port
                     group.addTask {
                         async let remoteMs = tcpConnectMs(host: host, port: remotePort, timeout: timeout)
                         async let sshMs: Int? = (sshPort == remotePort)
                             ? nil
                             : tcpConnectMs(host: host, port: sshPort, timeout: timeout)
+                        async let endpointMs: Int? = (endpointPort == remotePort || endpointPort == sshPort)
+                            ? nil
+                            : tcpConnectMs(host: host, port: endpointPort, timeout: timeout)
 
                         let r = await remoteMs
                         let s = (sshPort == remotePort) ? r : await sshMs
-                        if r != nil || s != nil {
+                        let e = await endpointMs
+                        if r != nil || s != nil || e != nil {
                             return (
                                 index,
                                 ProbeResult(
@@ -84,7 +89,7 @@ public enum TCPProber {
                                     reachableLabel: label,
                                     remotePortOpen: r != nil,
                                     sshPortOpen: s != nil,
-                                    latencyMs: r ?? s,
+                                    latencyMs: r ?? s ?? e,
                                     checking: false
                                 )
                             )

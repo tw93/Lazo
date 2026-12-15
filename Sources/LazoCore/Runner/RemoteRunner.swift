@@ -49,7 +49,7 @@ public enum RemoteRunner {
         }
 
         if !options.syncRepo {
-            let remoteCmdStr = SSHCommandBuilder.shellCommandString(from: command)
+            let remoteCmdStr = Self.formatNoSyncCommand(command)
             let sshArgv = try SSHCommandBuilder.buildArgv(
                 for: device,
                 reachableHost: reachableHost,
@@ -74,6 +74,13 @@ public enum RemoteRunner {
             remoteCommand: [remoteInvoker]
         )
         return try runStreaming(argv: sshArgv, stdinData: payload)
+    }
+
+    public static func formatNoSyncCommand(_ command: [String]) -> String {
+        if command.count == 1 {
+            return command[0]
+        }
+        return SSHCommandBuilder.shellCommandString(from: command)
     }
 
     public static func buildRemoteInvoker(encodedScript: String) -> String {
