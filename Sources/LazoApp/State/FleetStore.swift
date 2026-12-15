@@ -571,11 +571,8 @@ final class FleetStore: ObservableObject {
               let cmd = inboxCfg.agentCommand, !cmd.isEmpty else { return }
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // Optimistic feedback: mark in progress while the agent hook takes over
-        if let idx = inboxItems.firstIndex(where: { $0.id == item.id }) {
-            inboxItems[idx].status = .inProgress
-            if !trimmed.isEmpty { inboxItems[idx].note = trimmed }
-        }
+        // Optimistic feedback: remove from open queue immediately once handed to agent
+        inboxItems.removeAll { $0.id == item.id }
         showToast(L10n.tr("toast.dispatching_agent"), success: true)
 
         let payload = InboxAgentPayload(

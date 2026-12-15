@@ -805,7 +805,7 @@ private struct InboxDetailView: View {
                 .fill(Sumi.Colors.hairline)
                 .frame(height: 0.5)
 
-            let headerAndSummary = VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
+            VStack(alignment: .leading, spacing: Sumi.Spacing.s3) {
                 HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
                     Circle()
                         .fill(dotColor)
@@ -816,42 +816,42 @@ private struct InboxDetailView: View {
                         Text(item.title)
                             .font(Sumi.TypeScale.body)
                             .foregroundStyle(Sumi.Colors.fgPrimary)
+                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                         if !item.detail.isEmpty {
                             Text(item.detail)
                                 .font(Sumi.TypeScale.caption)
                                 .foregroundStyle(Sumi.Colors.fgMuted)
+                                .lineLimit(1)
                         }
                     }
                 }
 
                 if !item.summary.isEmpty && item.summary != item.detail {
-                    Text(item.summary)
+                    let summaryText = Text(item.summary)
                         .font(Sumi.TypeScale.caption)
                         .foregroundStyle(Sumi.Colors.fgSecondary)
                         .lineSpacing(3.5)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
-                                .fill(Sumi.Colors.drawerGround)
-                        )
-                }
-            }
-            .padding(.horizontal, Sumi.Spacing.s4)
-            .padding(.top, Sumi.Spacing.s3)
-            .padding(.bottom, Sumi.Spacing.s2)
 
-            ViewThatFits(in: .vertical) {
-                headerAndSummary
-                ScrollView(.vertical, showsIndicators: true) {
-                    headerAndSummary
+                    ViewThatFits(in: .vertical) {
+                        summaryText
+                        ScrollView(.vertical, showsIndicators: false) {
+                            summaryText
+                        }
+                        .frame(height: 86)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                            .fill(Sumi.Colors.drawerGround)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous))
                 }
-                .frame(maxHeight: 185)
-            }
 
-            VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
                 ScrollView(.vertical, showsIndicators: false) {
                     TextField(
                         "",
@@ -869,7 +869,7 @@ private struct InboxDetailView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
                 }
-                .frame(minHeight: 88, maxHeight: .infinity, alignment: .topLeading)
+                .frame(minHeight: 72, maxHeight: .infinity, alignment: .topLeading)
                 .background(
                     RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                         .fill(Sumi.Colors.raised)
@@ -918,14 +918,11 @@ private struct InboxDetailView: View {
                 }
             }
             .padding(.horizontal, Sumi.Spacing.s4)
-            .padding(.bottom, Sumi.Spacing.s3)
-            .padding(.top, 4)
+            .padding(.vertical, Sumi.Spacing.s3)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sumi.Colors.paper)
-        .onAppear {
-            if noteText.isEmpty && !item.note.isEmpty { noteText = item.note }
-        }
         .onChange(of: fieldFocused) { _, focused in
             if focused {
                 NSApp.activate(ignoringOtherApps: true)
