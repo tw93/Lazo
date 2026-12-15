@@ -805,62 +805,72 @@ private struct InboxDetailView: View {
                 .fill(Sumi.Colors.hairline)
                 .frame(height: 0.5)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
-                    HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
-                        Circle()
-                            .fill(dotColor)
-                            .frame(width: 6, height: 6)
-                            .padding(.top, 5.5)
+            let headerAndSummary = VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
+                HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 6, height: 6)
+                        .padding(.top, 5.5)
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(item.title)
-                                .font(Sumi.TypeScale.body)
-                                .foregroundStyle(Sumi.Colors.fgPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !item.detail.isEmpty {
-                                Text(item.detail)
-                                    .font(Sumi.TypeScale.caption)
-                                    .foregroundStyle(Sumi.Colors.fgMuted)
-                            }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title)
+                            .font(Sumi.TypeScale.body)
+                            .foregroundStyle(Sumi.Colors.fgPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !item.detail.isEmpty {
+                            Text(item.detail)
+                                .font(Sumi.TypeScale.caption)
+                                .foregroundStyle(Sumi.Colors.fgMuted)
                         }
                     }
-
-                    if !item.summary.isEmpty && item.summary != item.detail {
-                        Text(item.summary)
-                            .font(Sumi.TypeScale.caption)
-                            .foregroundStyle(Sumi.Colors.fgSecondary)
-                            .lineSpacing(3.5)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
-                                    .fill(Sumi.Colors.drawerGround)
-                            )
-                    }
                 }
-                .padding(.horizontal, Sumi.Spacing.s4)
-                .padding(.vertical, Sumi.Spacing.s3)
+
+                if !item.summary.isEmpty && item.summary != item.detail {
+                    Text(item.summary)
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgSecondary)
+                        .lineSpacing(3.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                                .fill(Sumi.Colors.drawerGround)
+                        )
+                }
             }
-            .frame(maxHeight: .infinity)
+            .padding(.horizontal, Sumi.Spacing.s4)
+            .padding(.top, Sumi.Spacing.s3)
+            .padding(.bottom, Sumi.Spacing.s2)
+
+            ViewThatFits(in: .vertical) {
+                headerAndSummary
+                ScrollView(.vertical, showsIndicators: true) {
+                    headerAndSummary
+                }
+                .frame(maxHeight: 185)
+            }
 
             VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
-                TextField(
-                    "",
-                    text: $noteText,
-                    prompt: Text(L10n.tr("inbox.note.placeholder"))
-                        .foregroundStyle(Sumi.Colors.fgMuted),
-                    axis: .vertical
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(Sumi.Colors.fgPrimary)
-                .lineSpacing(2)
-                .lineLimit(1...3)
-                .focused($fieldFocused)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 7)
+                ZStack(alignment: .topLeading) {
+                    if noteText.isEmpty {
+                        Text(L10n.tr("inbox.note.placeholder"))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Sumi.Colors.fgMuted)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $noteText)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Sumi.Colors.fgPrimary)
+                        .lineSpacing(3)
+                        .scrollContentBackground(.hidden)
+                        .focused($fieldFocused)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 7)
+                }
+                .frame(minHeight: 88, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                         .fill(Sumi.Colors.raised)
