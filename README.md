@@ -178,6 +178,18 @@ When `"privacy_guard": true` is enabled, Lazo hides finance and password apps fr
 </details>
 
 <details>
+<summary><strong>Optional Multi-Host Shared Leases (<code>leases_remote</code>)</strong></summary>
+
+When two controller machines (for example, your main laptop and an always-on Mac mini) both run agents against the same test Mac or VM, point the satellite controller at the hub host's lease directory via `leases_remote` so both share one atomic POSIX lock with zero server daemon:
+
+- **Hub host (e.g. Mac mini)**: uses local `"leases_dir": "~/.local/state/lazo/leases"` (no `leases_remote` needed).
+- **Other controllers (e.g. your laptop)**: set `"leases_remote": { "ssh_target": "mini", "dir": "~/.local/state/lazo/leases" }` pointing to the same directory over SSH.
+
+Acquiring `lazo lease ensure <id>` on either host immediately returns exit code `3` (`BUSY`) on the other until released or expired.
+
+</details>
+
+<details>
 <summary><strong>Optional Inbox & Ack Hook Protocol (<code>inbox</code>)</strong></summary>
 
 When `"inbox"` is omitted (or `"enabled": false`), the menu bar shows only your machines. To wire an external triage or monitoring script, add an `"inbox"` block:

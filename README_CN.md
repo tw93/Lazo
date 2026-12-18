@@ -178,6 +178,18 @@ Lazo 默认读取 `~/.config/lazo/config.json`（可通过环境变量 `LAZO_CON
 </details>
 
 <details>
+<summary><strong>可选的跨主机共享租约（<code>leases_remote</code>）</strong></summary>
+
+当你有两台控制端（例如主力 Mac 和 24h 开机的 Mac mini）同时派发 Agent 使用同一台测试 Mac 或虚拟机时，可以把另一台控制端通过 `leases_remote` 指到中心机的锁目录，零服务端共用同一把原子锁：
+
+- **锁中心主机（如 Mac mini）**：直接用本地 `"leases_dir": "~/.local/state/lazo/leases"`，无需配 `leases_remote`。
+- **其他控制端（如主力笔记本）**：配置 `"leases_remote": { "ssh_target": "mini", "dir": "~/.local/state/lazo/leases" }`，经 SSH 指向同一目录。
+
+此后任意一端执行 `lazo lease ensure <id>`，另一端再抢同一设备（或同 `lease_group`）会立刻返回退出码 `3`，直到释放或到期。
+
+</details>
+
+<details>
 <summary><strong>可选的 Inbox / Ack 外部钩子协议（<code>inbox</code>）</strong></summary>
 
 不配置 `"inbox"`（或设为 `"enabled": false`）时，菜单栏只显示设备列表。如果你有自己的定时巡检或提醒脚本，只需加入 `"inbox"` 字段：

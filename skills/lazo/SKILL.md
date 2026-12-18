@@ -17,7 +17,7 @@ Use `lazo` before touching any shared remote machine or USB test phone.
    ```bash
    lazo lease ensure <device_id> --minutes 30 --reason "short description"
    ```
-   If `lazo lease` or `lazo pick` exits with code `3`, another active agent holds that machine (or its shared `lease_group`). Never pass `--force`; wait, pick another machine, or inform the user.
+   If `lazo lease` or `lazo pick` exits with code `3`, another active agent holds that machine (or its shared `lease_group`, including across controller hosts when `leases_remote` is configured). Never pass `--force`; wait, pick another machine, or inform the user.
 3. **Keep remote trees clean**: use `lazo sh <device_id> -- <command>` for quick shell checks (no repo upload), and `lazo run <device_id> -- <command>` for builds and tests (compressed `git bundle` snapshot + automatic cleanup on exit). Use `lazo wake <id>` if a target is asleep and `lazo push/pull <id>` for compressed resumable `rsync` transfers (reuse a stable remote staging directory for repeated app pushes so rsync deltas hit).
 4. **Drive USB phones headlessly & safely**:
    - Start with `lazo phone ready [bundle_id]` (smart-wakes only when asleep/locked, safely dismisses blocking alerts without tapping Install/Update/Erase, launches target app).
