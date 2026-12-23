@@ -70,7 +70,7 @@
 "inbox.action.dismiss" = "Dismiss";
 "inbox.action.approve" = "Approve";
 "inbox.action.decide" = "Decide";
-"inbox.action.open" = "Open ↗";
+"inbox.action.open" = "Open";
 "inbox.action.in_progress" = "In Progress";
 "inbox.action.done" = "Done";
 "inbox.action.send" = "Send";

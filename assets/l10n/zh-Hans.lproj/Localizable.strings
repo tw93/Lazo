@@ -70,7 +70,7 @@
 "inbox.action.dismiss" = "过时忽略";
 "inbox.action.approve" = "按建议定";
 "inbox.action.decide" = "按备注定";
-"inbox.action.open" = "打开原文 ↗";
+"inbox.action.open" = "打开原文";
 "inbox.action.in_progress" = "处理中";
 "inbox.action.done" = "已完成";
 "inbox.action.send" = "发给 Agent";

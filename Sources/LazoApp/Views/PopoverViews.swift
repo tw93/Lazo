@@ -714,7 +714,7 @@ private struct InboxRowView: View {
                     .onTapGesture(perform: onQuickDismiss)
                     .help(L10n.tr("inbox.quick_dismiss.help"))
             } else if item.destinationURL != nil {
-                Image(systemName: "arrow.up.right")
+                Image(systemName: "link")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(trailingHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
                     .frame(width: 28, height: 28)
@@ -790,7 +790,7 @@ private struct InboxDetailView: View {
                 if item.destinationURL != nil {
                     Text(L10n.tr("inbox.action.open"))
                         .font(Sumi.TypeScale.captionMedium)
-                        .foregroundStyle(openHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                        .foregroundStyle(Sumi.Colors.accent.opacity(openHovered ? 0.8 : 1))
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
                         .onHover { openHovered = $0 }
