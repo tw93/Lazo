@@ -103,7 +103,7 @@ public enum RemoteLeaseError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .unreachable(let msg):
-            return "Remote lease center unreachable: \(msg)"
+            return "Remote lease center unreachable: \(msg) (pass --local-lease-fallback or set LAZO_LOCAL_LEASE_FALLBACK=1 / leases_remote.fallback_to_local when off-LAN)"
         case .lockBusy(let msg):
             return "Remote lease lock busy: \(msg)"
         }
@@ -113,14 +113,28 @@ public enum RemoteLeaseError: Error, LocalizedError, Sendable {
 public struct LeaseStore: Sendable {
     public let directory: URL
     public let remote: RemoteLeaseConfig?
+    public let allowLocalFallback: Bool
 
-    public init(directory: URL, remote: RemoteLeaseConfig? = nil) {
+    public init(directory: URL, remote: RemoteLeaseConfig? = nil, allowLocalFallback: Bool? = nil) {
         self.directory = directory
         self.remote = (remote?.isConfigured == true) ? remote : nil
+        if let allowLocalFallback {
+            self.allowLocalFallback = allowLocalFallback
+        } else {
+            let envRaw = ProcessInfo.processInfo.environment["LAZO_LOCAL_LEASE_FALLBACK"]?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let envEnabled = (envRaw == "1" || envRaw == "true" || envRaw == "yes")
+            self.allowLocalFallback = (remote?.allowsLocalFallback == true) || envEnabled
+        }
     }
 
-    public init(config: LazoConfig) {
-        self.init(directory: config.expandedLeasesDirURL, remote: config.leasesRemote)
+    public init(config: LazoConfig, allowLocalFallback: Bool? = nil) {
+        self.init(directory: config.expandedLeasesDirURL, remote: config.leasesRemote, allowLocalFallback: allowLocalFallback)
+    }
+
+    private func warnFallback(_ reason: String) {
+        fputs("lazo: warning: remote lease center unreachable (\(reason)); falling back to local lease store\n", stderr)
     }
 
     public static func resolveHolder(explicit: String? = nil) -> String {
@@ -253,12 +267,16 @@ public struct LeaseStore: Sendable {
             return localOutcome
         }
         if let remote {
-            let remoteRecords = try fetchRemoteLeases(remote: remote, now: now)
-            if let existing = remoteRecords[sanitize(device)] {
-                if let holder, existing.holder == holder {
-                    return .alreadyHeldBySelf(existing)
+            do {
+                let remoteRecords = try fetchRemoteLeases(remote: remote, now: now)
+                if let existing = remoteRecords[sanitize(device)] {
+                    if let holder, existing.holder == holder {
+                        return .alreadyHeldBySelf(existing)
+                    }
+                    return .conflict(existing)
                 }
-                return .conflict(existing)
+            } catch RemoteLeaseError.unreachable(let msg) where allowLocalFallback {
+                warnFallback(msg)
             }
         }
         return localOutcome
@@ -286,19 +304,23 @@ public struct LeaseStore: Sendable {
                 }
             }
             let rec = makeRecord(device: device, holder: holder, reason: reason, minutes: clampedMinutes, now: now)
-            let remoteOutcome = try runRemoteMutate(
-                remote: remote,
-                action: "claim",
-                name: sanitize(device),
-                holder: holder,
-                force: force,
-                record: rec,
-                now: now
-            )
-            if case .acquired(let granted) = remoteOutcome {
-                try? withFileLock(for: device) { try writeUnlocked(granted, for: device) }
+            do {
+                let remoteOutcome = try runRemoteMutate(
+                    remote: remote,
+                    action: "claim",
+                    name: sanitize(device),
+                    holder: holder,
+                    force: force,
+                    record: rec,
+                    now: now
+                )
+                if case .acquired(let granted) = remoteOutcome {
+                    try? withFileLock(for: device) { try writeUnlocked(granted, for: device) }
+                }
+                return remoteOutcome
+            } catch RemoteLeaseError.unreachable(let msg) where allowLocalFallback {
+                warnFallback(msg)
             }
-            return remoteOutcome
         }
 
         return try withFileLock(for: device) {
@@ -332,22 +354,26 @@ public struct LeaseStore: Sendable {
                 return .conflict(localConflict)
             }
             let rec = makeRecord(device: device, holder: holder, reason: reason, minutes: clampedMinutes, now: now)
-            let remoteOutcome = try runRemoteMutate(
-                remote: remote,
-                action: "ensure",
-                name: sanitize(device),
-                holder: holder,
-                force: false,
-                record: rec,
-                now: now
-            )
-            switch remoteOutcome {
-            case .acquired(let granted), .alreadyHeldBySelf(let granted):
-                try? withFileLock(for: device) { try writeUnlocked(granted, for: device) }
-            default:
-                break
+            do {
+                let remoteOutcome = try runRemoteMutate(
+                    remote: remote,
+                    action: "ensure",
+                    name: sanitize(device),
+                    holder: holder,
+                    force: false,
+                    record: rec,
+                    now: now
+                )
+                switch remoteOutcome {
+                case .acquired(let granted), .alreadyHeldBySelf(let granted):
+                    try? withFileLock(for: device) { try writeUnlocked(granted, for: device) }
+                default:
+                    break
+                }
+                return remoteOutcome
+            } catch RemoteLeaseError.unreachable(let msg) where allowLocalFallback {
+                warnFallback(msg)
             }
-            return remoteOutcome
         }
 
         return try withFileLock(for: device) {
@@ -390,22 +416,26 @@ public struct LeaseStore: Sendable {
     ) throws -> LeaseOutcome {
         var remoteWasHeld = false
         if let remote {
-            let remoteOutcome = try runRemoteMutate(
-                remote: remote,
-                action: "release",
-                name: sanitize(device),
-                holder: holder ?? "",
-                force: force,
-                record: nil,
-                now: now
-            )
-            switch remoteOutcome {
-            case .conflict(let existing):
-                return .conflict(existing)
-            case .released(let held):
-                remoteWasHeld = held
-            default:
-                break
+            do {
+                let remoteOutcome = try runRemoteMutate(
+                    remote: remote,
+                    action: "release",
+                    name: sanitize(device),
+                    holder: holder ?? "",
+                    force: force,
+                    record: nil,
+                    now: now
+                )
+                switch remoteOutcome {
+                case .conflict(let existing):
+                    return .conflict(existing)
+                case .released(let held):
+                    remoteWasHeld = held
+                default:
+                    break
+                }
+            } catch RemoteLeaseError.unreachable(let msg) where allowLocalFallback {
+                warnFallback(msg)
             }
         }
 

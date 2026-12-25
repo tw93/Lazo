@@ -910,4 +910,61 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertEqual(state.bundleID, "com.example.Demo")
         XCTAssertEqual(state.elements.count, 2)
     }
+
+    func testRemoteLeaseFallbackToLocalWhenUnreachable() throws {
+        let leasesDir = tempDir.appendingPathComponent("leases-fallback")
+        let deadRemote = RemoteLeaseConfig(
+            sshCommand: ["/usr/bin/false"],
+            dir: "~/.local/state/lazo/leases",
+            timeoutSeconds: 2,
+            fallbackToLocal: false
+        )
+
+        // Fail-closed by default when remote lease center is unreachable
+        let strictStore = LeaseStore(directory: leasesDir, remote: deadRemote, allowLocalFallback: false)
+        XCTAssertThrowsError(try strictStore.ensure(device: "m2pro", holder: "agent-a", reason: "qa", minutes: 10)) { err in
+            guard case RemoteLeaseError.unreachable = err else {
+                return XCTFail("Expected RemoteLeaseError.unreachable, got \(err)")
+            }
+            XCTAssertTrue(err.localizedDescription.contains("--local-lease-fallback"))
+        }
+
+        // Config JSON round-trip preserves fallback_to_local
+        let fallbackRemote = RemoteLeaseConfig(
+            sshCommand: ["/usr/bin/false"],
+            dir: "~/.local/state/lazo/leases",
+            timeoutSeconds: 2,
+            fallbackToLocal: true
+        )
+        let cfg = LazoConfig(leasesDir: leasesDir.path, leasesRemote: fallbackRemote)
+        let cfgURL = tempDir.appendingPathComponent("fallback-config.json")
+        try LazoConfigLoader.save(cfg, to: cfgURL)
+        let loaded = try LazoConfigLoader.load(from: cfgURL)
+        XCTAssertEqual(loaded.leasesRemote?.fallbackToLocal, true)
+
+        // With fallback enabled, unreachable remote degrades cleanly to local POSIX flock store
+        let fallbackStore = LeaseStore(config: loaded)
+        XCTAssertTrue(fallbackStore.allowLocalFallback)
+
+        let acquired = try fallbackStore.ensure(device: "m2pro", holder: "agent-a", reason: "off-lan otp", minutes: 10)
+        guard case .acquired(let rec) = acquired else {
+            return XCTFail("Expected local fallback .acquired, got \(acquired)")
+        }
+        XCTAssertEqual(rec.holder, "agent-a")
+
+        let sameHolder = try fallbackStore.ensure(device: "m2pro", holder: "agent-a", reason: "off-lan otp", minutes: 10)
+        guard case .alreadyHeldBySelf = sameHolder else {
+            return XCTFail("Expected .alreadyHeldBySelf, got \(sameHolder)")
+        }
+
+        let conflict = try fallbackStore.check(device: "m2pro", holder: "agent-b")
+        guard case .conflict(let held) = conflict else {
+            return XCTFail("Expected .conflict for second holder, got \(conflict)")
+        }
+        XCTAssertEqual(held.holder, "agent-a")
+
+        let released = try fallbackStore.release(device: "m2pro", holder: "agent-a")
+        XCTAssertEqual(released, .released(wasHeld: true))
+        XCTAssertEqual(try fallbackStore.check(device: "m2pro", holder: "agent-b"), .free)
+    }
 }

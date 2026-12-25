@@ -370,6 +370,7 @@ public struct RemoteLeaseConfig: Codable, Sendable, Equatable {
     public var sshCommand: [String]?
     public var dir: String?
     public var timeoutSeconds: Int?
+    public var fallbackToLocal: Bool?
 
     enum CodingKeys: String, CodingKey {
         case sshTarget = "ssh_target"
@@ -377,6 +378,7 @@ public struct RemoteLeaseConfig: Codable, Sendable, Equatable {
         case sshCommand = "ssh_command"
         case dir
         case timeoutSeconds = "timeout_seconds"
+        case fallbackToLocal = "fallback_to_local"
     }
 
     public init(
@@ -384,13 +386,19 @@ public struct RemoteLeaseConfig: Codable, Sendable, Equatable {
         sshConfigFile: String? = nil,
         sshCommand: [String]? = nil,
         dir: String? = nil,
-        timeoutSeconds: Int? = nil
+        timeoutSeconds: Int? = nil,
+        fallbackToLocal: Bool? = nil
     ) {
         self.sshTarget = sshTarget
         self.sshConfigFile = sshConfigFile
         self.sshCommand = sshCommand
         self.dir = dir
         self.timeoutSeconds = timeoutSeconds
+        self.fallbackToLocal = fallbackToLocal
+    }
+
+    public var allowsLocalFallback: Bool {
+        fallbackToLocal ?? false
     }
 
     public var effectiveDir: String {

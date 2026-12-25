@@ -111,7 +111,8 @@ Lazo reads `~/.config/lazo/config.json` (override with `LAZO_CONFIG`).
   "leases_dir": "~/.local/state/lazo/leases",
   "leases_remote": {
     "ssh_target": "mini",
-    "dir": "~/.local/state/lazo/leases"
+    "dir": "~/.local/state/lazo/leases",
+    "fallback_to_local": false
   },
   "probe_timeout_ms": 1200,
   "devices": [

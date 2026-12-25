@@ -294,12 +294,13 @@ struct LazoCLI {
 
     private static func runLease(args: [String]) throws -> Int32 {
         guard let action = args.first else {
-            fputs("Usage: lazo lease <claim|ensure|check|release|show> [device_id] [--minutes N] [--reason TEXT] [--holder ID] [--force] [--json]\n", stderr)
+            fputs("Usage: lazo lease <claim|ensure|check|release|show> [device_id] [--minutes N] [--reason TEXT] [--holder ID] [--force] [--local-lease-fallback] [--json]\n", stderr)
             return 2
         }
         let rest = Array(args.dropFirst())
         let config = LazoConfigLoader.loadOrEmpty().config
-        let store = LeaseStore(config: config)
+        let localFallback = rest.contains("--local-lease-fallback")
+        let store = LeaseStore(config: config, allowLocalFallback: localFallback ? true : nil)
         let jsonOut = rest.contains("--json")
         let force = rest.contains("--force")
         let minutes = intFlag("--minutes", in: rest) ?? 30
@@ -450,7 +451,7 @@ struct LazoCLI {
                     }
                     continue
                 }
-                if a == "--force" || a == "--no-lease" {
+                if a == "--force" || a == "--no-lease" || a == "--local-lease-fallback" {
                     parsedHead.append(a)
                     idx += 1
                     continue
@@ -480,9 +481,10 @@ struct LazoCLI {
         }
 
         let force = head.contains("--force")
+        let localFallback = head.contains("--local-lease-fallback")
         let leaseMinutes = intFlag("--lease", in: head)
         let reason = stringFlag("--reason", in: head) ?? "lazo sh: \(command.joined(separator: " "))"
-        let leaseStore = LeaseStore(config: config)
+        let leaseStore = LeaseStore(config: config, allowLocalFallback: localFallback ? true : nil)
         let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
         let leaseKey = device.primaryLeaseKey
         let holder = LeaseStore.resolveHolder()
@@ -553,10 +555,11 @@ struct LazoCLI {
         let noLease = head.contains("--no-lease")
         let noSync = head.contains("--no-sync")
         let force = head.contains("--force")
+        let localFallback = head.contains("--local-lease-fallback")
         let leaseMinutes = intFlag("--lease", in: head) ?? 30
         let reason = stringFlag("--reason", in: head) ?? "lazo run: \(command.joined(separator: " "))"
 
-        let leaseStore = LeaseStore(config: config)
+        let leaseStore = LeaseStore(config: config, allowLocalFallback: localFallback ? true : nil)
         let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
         let leaseKey = device.primaryLeaseKey
         let holder = LeaseStore.resolveHolder()
@@ -873,6 +876,7 @@ struct LazoCLI {
     private static func runPhone(args: [String]) async throws -> Int32 {
         var explicitDevice: String?
         var noLease = false
+        var localFallback = false
         var leaseMinutes = 15
         var remaining: [String] = []
         var idx = 0
@@ -884,6 +888,9 @@ struct LazoCLI {
             } else if a == "--no-lease" {
                 noLease = true
                 idx += 1
+            } else if a == "--local-lease-fallback" {
+                localFallback = true
+                idx += 1
             } else if a == "--lease", idx + 1 < args.count {
                 leaseMinutes = Int(args[idx + 1]) ?? 15
                 idx += 2
@@ -894,14 +901,14 @@ struct LazoCLI {
         }
 
         guard let sub = remaining.first else {
-            fputs("Usage: lazo phone [--on <device_id>] <ready|observe|tap-text|wait-text|shot|tap|swipe|key|type|launch|apps|devices|locked> [args...]\n", stderr)
+            fputs("Usage: lazo phone [--on <device_id>] [--local-lease-fallback] <ready|observe|tap-text|wait-text|shot|tap|swipe|key|type|launch|apps|devices|locked> [args...]\n", stderr)
             return 2
         }
         let subArgs = Array(remaining.dropFirst())
 
         let config = try LazoConfigLoader.load()
         let device = try PhoneController.resolvePhoneHost(in: config, explicitDeviceID: explicitDevice)
-        let leaseStore = LeaseStore(config: config)
+        let leaseStore = LeaseStore(config: config, allowLocalFallback: localFallback ? true : nil)
         let historyStore = HistoryStore(fileURL: config.expandedHistoryFileURL)
         let holder = LeaseStore.resolveHolder()
         var acquiredHere = false
