@@ -24,6 +24,7 @@ final class FleetStore: ObservableObject {
     @Published var isProbing: Bool = false
     @Published var isPullingInbox: Bool = false
     @Published var isDiscovering: Bool = false
+    @Published var wakingDeviceIDs: Set<String> = []
     @Published var discoveredHosts: [DiscoveredHost] = []
     @Published var hasCompletedInitialScan: Bool = false
     @Published var toastMessage: String?
@@ -35,6 +36,7 @@ final class FleetStore: ObservableObject {
     private var lastPullAt: Date = .distantPast
     private var probeTask: Task<Void, Never>?
     private var toastClearTask: Task<Void, Never>?
+    private var watchRenderTask: Task<Void, Never>?
     private var watchedSources: [DispatchSourceFileSystemObject] = []
 
     var devices: [DeviceConfig] { config.devices }
@@ -129,11 +131,20 @@ final class FleetStore: ObservableObject {
         watchedSources.removeAll()
 
         var dirs = Set<String>()
+        var extraWatchDirs = Set<String>()
         dirs.insert(LazoPaths.defaultConfigURL.deletingLastPathComponent().path)
         dirs.insert(config.expandedLeasesDirURL.path)
         if let inboxCfg = config.inbox, inboxCfg.enabled {
             dirs.insert(inboxCfg.effectiveStateFileURL.deletingLastPathComponent().path)
             dirs.insert(inboxCfg.effectiveAcksQueueURL.deletingLastPathComponent().path)
+            for rawPath in inboxCfg.watchPaths ?? [] {
+                let expanded = LazoPaths.expandTilde(rawPath)
+                let url = URL(fileURLWithPath: expanded)
+                let dirPath = url.hasDirectoryPath ? url.path : url.deletingLastPathComponent().path
+                if !dirs.contains(dirPath) {
+                    extraWatchDirs.insert(dirPath)
+                }
+            }
         }
 
         for dir in dirs {
@@ -153,6 +164,43 @@ final class FleetStore: ObservableObject {
             }
             source.resume()
             watchedSources.append(source)
+        }
+
+        for dir in extraWatchDirs {
+            guard FileManager.default.fileExists(atPath: dir) else { continue }
+            let fd = open(dir, O_EVTONLY)
+            guard fd >= 0 else { continue }
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: fd,
+                eventMask: [.write, .rename, .extend, .attrib],
+                queue: .main
+            )
+            source.setEventHandler { [weak self] in
+                self?.scheduleLocalInboxRender()
+            }
+            source.setCancelHandler { [fd] in
+                close(fd)
+            }
+            source.resume()
+            watchedSources.append(source)
+        }
+    }
+
+    private func scheduleLocalInboxRender() {
+        guard let inboxCfg = config.inbox, inboxCfg.enabled else { return }
+        watchRenderTask?.cancel()
+        watchRenderTask = Task {
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled else { return }
+            let store = InboxStore(config: inboxCfg)
+            if inboxCfg.renderCommand?.isEmpty == false {
+                await Task.detached(priority: .utility) {
+                    _ = store.renderLocal()
+                }.value
+            }
+            if !Task.isCancelled {
+                self.reloadLocalState()
+            }
         }
     }
 
@@ -421,6 +469,57 @@ final class FleetStore: ObservableObject {
             activateDetectedTerminal()
         } catch {
             showToast(L10n.tr("toast.ssh_failed", error.localizedDescription), success: false)
+        }
+    }
+
+    func copySSHCommand(_ device: DeviceConfig) {
+        do {
+            let argv = try SSHCommandBuilder.buildArgv(
+                for: device,
+                reachableHost: states[device.id]?.reachableHost
+            )
+            let cmd = SSHCommandBuilder.shellCommandString(from: argv)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(cmd, forType: .string)
+            showToast(L10n.tr("toast.ssh_copied", device.name), success: true)
+        } catch {
+            showToast(L10n.tr("toast.ssh_failed", error.localizedDescription), success: false)
+        }
+    }
+
+    func wakeDevice(_ device: DeviceConfig) {
+        guard !wakingDeviceIDs.contains(device.id) else { return }
+        wakingDeviceIDs.insert(device.id)
+        showToast(L10n.tr("toast.waking", device.name), success: true)
+        Task.detached(priority: .userInitiated) {
+            let outcome = await WakeController.wakeAndWait(device: device, timeoutSeconds: 30)
+            await MainActor.run {
+                self.wakingDeviceIDs.remove(device.id)
+                if outcome.awake {
+                    self.showToast(L10n.tr("toast.woke", device.name, outcome.elapsedSeconds), success: true)
+                    self.refreshIfStale(force: true)
+                } else {
+                    self.showToast(L10n.tr("toast.wake_timeout", device.name), success: false)
+                }
+            }
+        }
+    }
+
+    func releaseLease(for device: DeviceConfig) {
+        activeLeases.removeValue(forKey: device.id)
+        let cfgSnapshot = config
+        let aliases = device.effectiveLeaseNames
+        showToast(L10n.tr("toast.releasing_lease", device.name), success: true)
+        Task.detached(priority: .userInitiated) {
+            let leaseStore = LeaseStore(config: cfgSnapshot)
+            for alias in aliases {
+                _ = try? leaseStore.release(device: alias, force: true)
+            }
+            let merged = leaseStore.activeLeases(for: cfgSnapshot.devices)
+            await MainActor.run {
+                self.activeLeases = merged
+                self.showToast(L10n.tr("toast.lease_released", device.name), success: true)
+            }
         }
     }
 

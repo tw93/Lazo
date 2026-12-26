@@ -15,9 +15,7 @@ struct LazoPopoverView: View {
     @State private var selectedInboxItemID: String?
     @State private var inboxTab: InboxTab = .inbox
     @State private var panel: ManagerPanel = .none
-    @State private var addHovered = false
-    @State private var refreshHovered = false
-    @State private var configHovered = false
+    @State private var showSettingsMenu = false
     @State private var logHovered = false
     @State private var retryHovered = false
     @State private var contentHeight: CGFloat = 0
@@ -40,83 +38,68 @@ struct LazoPopoverView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            headerBar
-            sectionHairline
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 0) {
+                headerBar
+                sectionHairline
 
-            mainBody
-                .opacity(selectedInboxItem == nil ? 1 : 0)
-                .allowsHitTesting(selectedInboxItem == nil)
-                .overlay {
-                    if let item = selectedInboxItem {
-                        InboxDetailView(
-                            item: item,
-                            hasAgentHook: store.hasAgentHook,
-                            onBack: {
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    selectedInboxItemID = nil
-                                }
-                            },
-                            onOpen: { store.openItem(item) },
-                            onAck: { status, note in
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    selectedInboxItemID = nil
-                                }
-                                store.acknowledgeItem(item, status: status, note: note)
-                            },
-                            onDispatchAgent: { note in
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    selectedInboxItemID = nil
-                                }
-                                store.dispatchItemToAgent(item, note: note)
+                if let item = selectedInboxItem {
+                    InboxDetailView(
+                        item: item,
+                        hasAgentHook: store.hasAgentHook,
+                        onBack: {
+                            withAnimation(Sumi.Motion.hover) {
+                                selectedInboxItemID = nil
                             }
-                        )
+                        },
+                        onOpen: { store.openItem(item) },
+                        onAck: { status, note in
+                            withAnimation(Sumi.Motion.hover) {
+                                selectedInboxItemID = nil
+                            }
+                            store.acknowledgeItem(item, status: status, note: note)
+                        },
+                        onDispatchAgent: { note in
+                            withAnimation(Sumi.Motion.hover) {
+                                selectedInboxItemID = nil
+                            }
+                            store.dispatchItemToAgent(item, note: note)
+                        }
+                    )
+                    .transition(.opacity)
+                } else {
+                    mainBody
                         .transition(.opacity)
-                    }
                 }
-                .animation(.easeOut(duration: 0.14), value: selectedInboxItemID)
 
-            if store.pendingSyncCount > 0 {
-                HStack(spacing: Sumi.Spacing.inline) {
-                    Circle()
-                        .fill(Sumi.Colors.warning)
-                        .frame(width: 5, height: 5)
-                    Text(L10n.tr("sync.pending", store.pendingSyncCount))
-                        .font(Sumi.TypeScale.caption)
-                        .foregroundStyle(Sumi.Colors.fgSecondary)
-                    Spacer(minLength: 0)
-                    Text(L10n.tr("sync.retry"))
-                        .font(Sumi.TypeScale.captionMedium)
-                        .foregroundStyle(retryHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.accent)
+                if store.pendingSyncCount > 0 {
+                    sectionHairline
+                    pendingSyncBanner
                 }
-                .padding(.horizontal, Sumi.Spacing.s4)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-                .onHover { retryHovered = $0 }
-                .pointingHandCursor()
-                .onTapGesture { store.flushPendingSync() }
+
+                if let toast = store.toastMessage {
+                    sectionHairline
+                    toastBanner(toast)
+                }
             }
+            .animation(Sumi.Motion.hover, value: selectedInboxItemID)
+            .animation(Sumi.Motion.hover, value: store.toastMessage)
+            .accessibilityHidden(showSettingsMenu)
+            .allowsHitTesting(!showSettingsMenu)
 
-            if let toast = store.toastMessage {
-                HStack(spacing: Sumi.Spacing.inline) {
-                    Circle()
-                        .fill(store.toastIsSuccess ? Sumi.Colors.success : Sumi.Colors.warning)
-                        .frame(width: 5, height: 5)
-                    Text(toast)
-                        .font(Sumi.TypeScale.caption)
-                        .foregroundStyle(Sumi.Colors.fgSecondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Sumi.Spacing.s4)
-                .padding(.vertical, Sumi.Spacing.inline)
-                .transition(.opacity)
+            if showSettingsMenu {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { showSettingsMenu = false }
+
+                settingsMenuCard
+                    .padding(.top, 42)
+                    .padding(.trailing, Sumi.Spacing.s3)
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.isModal)
             }
-
-            sectionHairline
-            footerBar
         }
-        .frame(width: 388)
+        .frame(width: 392)
         .fixedSize(horizontal: false, vertical: true)
         .background(Sumi.Colors.paper)
         .onGeometryChange(for: CGFloat.self) { proxy in
@@ -126,10 +109,21 @@ struct LazoPopoverView: View {
                 contentHeight = newHeight
             }
         }
-        .background(PopoverWindowSizeSync(targetSize: CGSize(width: 388, height: contentHeight)))
+        .background(PopoverWindowSizeSync(targetSize: CGSize(width: 392, height: contentHeight)))
         .defaultPointerRoot()
         .focusEffectDisabled()
-        .animation(Sumi.Motion.hover, value: store.toastMessage)
+        .onExitCommand {
+            guard !IMEGuard.isComposing else { return }
+            if showSettingsMenu {
+                showSettingsMenu = false
+            } else if selectedInboxItemID != nil {
+                withAnimation(Sumi.Motion.hover) {
+                    selectedInboxItemID = nil
+                }
+            } else if panel != .none {
+                panel = .none
+            }
+        }
         .onAppear {
             store.refreshIfStale(force: false)
         }
@@ -149,7 +143,7 @@ struct LazoPopoverView: View {
                         panel = .none
                     }
                 )
-                .padding(Sumi.Spacing.s2)
+                .padding(Sumi.Spacing.s3)
             } else if case .edit(let target) = panel {
                 DeviceFormView(
                     editing: target,
@@ -163,7 +157,7 @@ struct LazoPopoverView: View {
                         panel = .none
                     }
                 )
-                .padding(Sumi.Spacing.s2)
+                .padding(Sumi.Spacing.s3)
             } else if store.devices.isEmpty {
                 emptyOnboardingSection
             } else {
@@ -174,13 +168,14 @@ struct LazoPopoverView: View {
                             state: store.states[device.id] ?? ProbeResult(),
                             lease: store.activeLeases[device.id],
                             runtimeStatus: store.freshRuntimeStatus(for: device.id),
+                            isWaking: store.wakingDeviceIDs.contains(device.id),
                             store: store,
                             onEdit: { panel = .edit(device) }
                         )
                     }
                 }
                 .padding(.horizontal, Sumi.Spacing.s2)
-                .padding(.vertical, Sumi.Spacing.inline)
+                .padding(.vertical, Sumi.Spacing.s2)
 
                 if case .discover = panel {
                     sectionHairline
@@ -227,63 +222,148 @@ struct LazoPopoverView: View {
 
             Spacer(minLength: Sumi.Spacing.s2)
 
-            Button {
-                if panel == .none {
-                    panel = .discover
-                    store.scanForDevices()
-                } else {
-                    panel = .none
+            HStack(spacing: Sumi.Spacing.s1) {
+                SumiIconButton(
+                    systemName: panel == .none ? "plus" : "xmark",
+                    active: panel != .none,
+                    helpText: L10n.tr("header.add.help")
+                ) {
+                    showSettingsMenu = false
+                    selectedInboxItemID = nil
+                    if panel == .none {
+                        panel = .discover
+                        store.scanForDevices()
+                    } else {
+                        panel = .none
+                    }
                 }
-            } label: {
-                Image(systemName: panel == .none ? "plus" : "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(addHovered || panel != .none ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(addHovered || panel != .none ? Sumi.Colors.surfaceControl : .clear))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .onHover { addHovered = $0 }
-            .pointingHandCursor()
-            .animation(Sumi.Motion.hover, value: addHovered)
-            .help(L10n.tr("header.add.help"))
 
-            Button {
-                store.openConfigInEditor()
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(configHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(configHovered ? Sumi.Colors.surfaceControl : .clear))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .onHover { configHovered = $0 }
-            .pointingHandCursor()
-            .animation(Sumi.Motion.hover, value: configHovered)
-            .help(L10n.tr("header.config.help"))
+                SumiIconButton(
+                    systemName: "arrow.clockwise",
+                    spinning: store.isProbing || store.isPullingInbox,
+                    helpText: L10n.tr("header.refresh.help")
+                ) {
+                    showSettingsMenu = false
+                    store.refreshIfStale(force: true)
+                }
 
-            Button {
-                store.refreshIfStale(force: true)
-            } label: {
-                let refreshing = store.isProbing || store.isPullingInbox
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(refreshing ? Sumi.Colors.accent : (refreshHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted))
-                    .opacity(refreshing ? 0.65 : 1.0)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(refreshHovered ? Sumi.Colors.surfaceControl : .clear))
-                    .contentShape(Circle())
+                SumiIconButton(
+                    systemName: "ellipsis",
+                    active: showSettingsMenu,
+                    helpText: L10n.tr("header.menu.help")
+                ) {
+                    showSettingsMenu.toggle()
+                }
             }
-            .buttonStyle(.plain)
-            .onHover { refreshHovered = $0 }
-            .pointingHandCursor()
-            .animation(Sumi.Motion.hover, value: refreshHovered)
-            .help(L10n.tr("header.refresh.help"))
         }
         .padding(.horizontal, Sumi.Spacing.s4)
         .padding(.vertical, 10)
+    }
+
+    private var settingsMenuCard: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            SumiMenuRow(
+                icon: store.highPerformance ? "bolt.fill" : "bolt.slash",
+                title: L10n.tr("menu.high_perf"),
+                checked: store.highPerformance
+            ) {
+                store.highPerformance.toggle()
+                showSettingsMenu = false
+            }
+
+            SumiMenuRow(
+                icon: "power",
+                title: L10n.tr("footer.autostart"),
+                checked: store.launchAtLogin
+            ) {
+                store.toggleLaunchAtLogin()
+                showSettingsMenu = false
+            }
+
+            if store.fallbackAppPath != nil {
+                SumiMenuRow(
+                    icon: "macwindow",
+                    title: store.fallbackAppLabel
+                ) {
+                    showSettingsMenu = false
+                    store.openFallbackApp()
+                }
+            }
+
+            Rectangle()
+                .fill(Sumi.Colors.hairline)
+                .frame(height: 0.5)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 6)
+
+            SumiMenuRow(
+                icon: "doc.text",
+                title: L10n.tr("menu.edit_config")
+            ) {
+                showSettingsMenu = false
+                store.openConfigInEditor()
+            }
+
+            SumiMenuRow(
+                icon: "rectangle.portrait.and.arrow.right",
+                title: L10n.tr("menu.quit")
+            ) {
+                showSettingsMenu = false
+                NSApp.terminate(nil)
+            }
+        }
+        .padding(6)
+        .frame(width: 196)
+        .background(
+            RoundedRectangle(cornerRadius: Sumi.Radius.md, style: .continuous)
+                .fill(Sumi.Colors.raised)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Sumi.Radius.md, style: .continuous)
+                .strokeBorder(Sumi.Colors.hairline, lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
+    }
+
+    private var pendingSyncBanner: some View {
+        Button {
+            store.flushPendingSync()
+        } label: {
+            HStack(spacing: Sumi.Spacing.inline) {
+                Circle()
+                    .fill(Sumi.Colors.warning)
+                    .frame(width: 5.5, height: 5.5)
+                Text(L10n.tr("sync.pending", store.pendingSyncCount))
+                    .font(Sumi.TypeScale.caption)
+                    .foregroundStyle(Sumi.Colors.fgSecondary)
+                Spacer(minLength: 0)
+                Text(L10n.tr("sync.retry"))
+                    .font(Sumi.TypeScale.captionMedium)
+                    .foregroundStyle(retryHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.accent)
+            }
+            .padding(.horizontal, Sumi.Spacing.s4)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { retryHovered = $0 }
+        .pointingHandCursor()
+    }
+
+    private func toastBanner(_ toast: String) -> some View {
+        HStack(spacing: Sumi.Spacing.inline) {
+            Circle()
+                .fill(store.toastIsSuccess ? Sumi.Colors.success : Sumi.Colors.warning)
+                .frame(width: 5.5, height: 5.5)
+            Text(toast)
+                .font(Sumi.TypeScale.caption)
+                .foregroundStyle(Sumi.Colors.fgSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Sumi.Spacing.s4)
+        .padding(.vertical, 8)
+        .transition(.opacity)
     }
 
     private func configErrorBanner(_ error: String) -> some View {
@@ -318,7 +398,7 @@ struct LazoPopoverView: View {
     }
 
     private var inboxSection: some View {
-        VStack(alignment: .leading, spacing: Sumi.Spacing.s1) {
+        VStack(alignment: .leading, spacing: Sumi.Spacing.inline) {
             HStack(spacing: Sumi.Spacing.s3) {
                 tabLabel(
                     title: L10n.tr("inbox.tab.inbox"),
@@ -342,14 +422,19 @@ struct LazoPopoverView: View {
                 }
                 Spacer()
                 if let logCmd = store.config.inbox?.logCommand, !logCmd.isEmpty {
-                    Text(L10n.tr("inbox.logs"))
-                        .font(Sumi.TypeScale.caption)
-                        .foregroundStyle(logHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                        .contentShape(Rectangle())
-                        .onHover { logHovered = $0 }
-                        .pointingHandCursor()
-                        .onTapGesture { store.openInboxLogs() }
-                        .animation(Sumi.Motion.hover, value: logHovered)
+                    Button {
+                        store.openInboxLogs()
+                    } label: {
+                        Text(L10n.tr("inbox.logs"))
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(logHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { logHovered = $0 }
+                    .pointingHandCursor()
+                    .animation(Sumi.Motion.hover, value: logHovered)
                 }
             }
             .padding(.horizontal, Sumi.Spacing.s2)
@@ -369,112 +454,73 @@ struct LazoPopoverView: View {
                             item: item,
                             onOpen: { store.openItem(item) },
                             onSelect: {
-                                withAnimation(.easeOut(duration: 0.14)) {
+                                withAnimation(Sumi.Motion.hover) {
                                     selectedInboxItemID = item.id
                                 }
                             },
-                            onQuickDismiss: {
-                                store.acknowledgeItem(item, status: .drop, note: L10n.tr("inbox.action.dismiss"))
+                            onQuickApprove: {
+                                store.acknowledgeItem(item, status: .done, note: L10n.tr("inbox.action.approve"))
                             }
                         )
                     }
                     if visibleItems.count > shown.count,
                        let more = store.config.inbox?.moreURL,
                        let url = URL(string: more) {
-                        Text(L10n.tr("inbox.more", visibleItems.count - shown.count))
-                            .font(Sumi.TypeScale.caption)
-                            .foregroundStyle(Sumi.Colors.fgMuted)
-                            .padding(.horizontal, Sumi.Spacing.s2)
-                            .padding(.vertical, 6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .pointingHandCursor()
-                            .onTapGesture { NSWorkspace.shared.open(url) }
+                        Button {
+                            NSWorkspace.shared.open(url)
+                        } label: {
+                            Text(L10n.tr("inbox.more", visibleItems.count - shown.count))
+                                .font(Sumi.TypeScale.caption)
+                                .foregroundStyle(Sumi.Colors.fgMuted)
+                                .padding(.horizontal, Sumi.Spacing.s2)
+                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .pointingHandCursor()
                     }
                 }
 
-                if shown.count <= 3 {
+                if shown.count <= 4 {
                     listContent
                 } else {
                     ScrollView(.vertical, showsIndicators: true) {
                         listContent
-                            .padding(.bottom, 10)
+                            .background(OverlayScrollerEnforcer())
                     }
-                    .frame(height: 340)
-                    .mask(
-                        VStack(spacing: 0) {
-                            Color.black
-                            LinearGradient(
-                                colors: [.black, .clear],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            .frame(height: 14)
-                        }
-                    )
+                    .frame(height: 288)
                 }
             }
         }
         .padding(.horizontal, Sumi.Spacing.s2)
-        .padding(.vertical, Sumi.Spacing.s2)
+        .padding(.top, Sumi.Spacing.s2)
+        .padding(.bottom, Sumi.Spacing.s3)
     }
 
     private func tabLabel(title: String, count: Int, urgent: Bool, selected: Bool, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-                .font(Sumi.TypeScale.captionMedium)
-                .foregroundStyle(selected ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-            if count > 0 {
-                Text("\(count)")
-                    .font(Sumi.TypeScale.micro.monospacedDigit())
-                    .foregroundStyle(urgent ? Sumi.Colors.danger : (selected ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(
-                        RoundedRectangle(cornerRadius: Sumi.Radius.xs, style: .continuous)
-                            .fill(selected ? Sumi.Colors.surfaceRaised : Sumi.Colors.surfaceControl)
-                    )
-            }
-        }
-        .contentShape(Rectangle())
-        .pointingHandCursor()
-        .onTapGesture(perform: action)
-    }
-
-    private var footerBar: some View {
-        HStack(spacing: Sumi.Spacing.s3) {
-            FooterToggle(
-                icon: store.highPerformance ? "bolt.fill" : "bolt.slash",
-                label: store.highPerformance ? L10n.tr("footer.high_perf") : L10n.tr("footer.standard"),
-                active: store.highPerformance,
-                helpText: L10n.tr("footer.high_perf.help")
-            ) {
-                store.highPerformance.toggle()
-            }
-
-            FooterToggle(
-                icon: store.launchAtLogin ? "checkmark.circle.fill" : "circle",
-                label: L10n.tr("footer.autostart"),
-                active: store.launchAtLogin,
-                helpText: L10n.tr("footer.autostart.help")
-            ) {
-                store.toggleLaunchAtLogin()
-            }
-
-            Spacer()
-
-            if store.fallbackAppPath != nil {
-                FooterLink(label: store.fallbackAppLabel) {
-                    store.openFallbackApp()
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(Sumi.TypeScale.footnote)
+                    .foregroundStyle(selected ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(Sumi.TypeScale.captionMedium.monospacedDigit())
+                        .foregroundStyle(urgent ? Sumi.Colors.danger : (selected ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(
+                            RoundedRectangle(cornerRadius: Sumi.Radius.xs, style: .continuous)
+                                .fill(urgent ? Sumi.Colors.dangerSoft : (selected ? Sumi.Colors.surfaceRaised : Sumi.Colors.surfaceControl))
+                        )
                 }
             }
-
-            FooterLink(label: L10n.tr("footer.quit")) {
-                NSApp.terminate(nil)
-            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, Sumi.Spacing.s4)
-        .padding(.vertical, 9)
+        .buttonStyle(.plain)
+        .pointingHandCursor()
     }
 
     private var statusColor: Color {
@@ -496,6 +542,7 @@ private struct DeviceRowView: View {
     let state: ProbeResult
     let lease: LeaseRecord?
     let runtimeStatus: DeviceRuntimeStatus?
+    let isWaking: Bool
     @ObservedObject var store: FleetStore
     let onEdit: () -> Void
 
@@ -505,81 +552,95 @@ private struct DeviceRowView: View {
 
     var body: some View {
         HStack(spacing: Sumi.Spacing.s2) {
-            HStack(spacing: 10) {
-                ZStack(alignment: .bottomTrailing) {
-                    Image(systemName: device.effectiveIcon)
-                        .font(.system(size: 14.5, weight: .regular))
-                        .foregroundStyle(Sumi.Colors.fgSecondary)
-                        .frame(width: 24, height: 24)
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 6, height: 6)
-                        .overlay(Circle().stroke(Sumi.Colors.paper, lineWidth: 1.5))
-                }
-
-                VStack(alignment: .leading, spacing: 1.5) {
-                    HStack(spacing: Sumi.Spacing.inline) {
-                        Text(device.name)
-                            .font(Sumi.TypeScale.body)
-                            .foregroundStyle(Sumi.Colors.fgPrimary)
-
-                        if store.isConnected(device) {
-                            Text(L10n.tr("status.connected"))
-                                .font(Sumi.TypeScale.captionMedium)
-                                .foregroundStyle(Sumi.Colors.success)
-                        } else if let ms = state.latencyMs {
-                            let routePrefix = state.viaTunnel ? "\(state.reachableLabel ?? "tunnel") · " : ""
-                            Text("\(routePrefix)\(ms) ms")
-                                .font(Sumi.TypeScale.caption.monospacedDigit())
-                                .foregroundStyle(Sumi.Colors.fgMuted)
-                        } else if !state.checking {
-                            Text(store.onLocalNetwork ? L10n.tr("status.offline") : L10n.tr("status.remote"))
-                                .font(Sumi.TypeScale.caption)
-                                .foregroundStyle(Sumi.Colors.fgFaint)
-                        }
-
-                        if let lease {
-                            Text(L10n.tr("status.agent_busy"))
-                                .font(Sumi.TypeScale.micro)
-                                .foregroundStyle(Sumi.Colors.warning)
-                                .help(leaseTooltip(lease))
-                        } else if let busy = runtimeStatus?.busyLabel, !busy.isEmpty {
-                            Text(busy)
-                                .font(Sumi.TypeScale.micro)
-                                .foregroundStyle(Sumi.Colors.warning)
-                        }
+            Button {
+                store.activateOrConnect(device)
+            } label: {
+                HStack(spacing: 10) {
+                    // Knockout cutout around the dot so row hover never shows a paper-colored halo.
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(systemName: device.effectiveIcon)
+                            .font(.system(size: 14.5, weight: .regular))
+                            .foregroundStyle(state.isOnline ? Sumi.Colors.fgPrimary.opacity(0.85) : Sumi.Colors.fgMuted)
+                            .frame(width: 24, height: 24)
+                        Circle()
+                            .frame(width: 9, height: 9)
+                            .blendMode(.destinationOut)
+                            .offset(x: 1, y: 1)
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: 6, height: 6)
+                            .offset(x: 0.5, y: 0.5)
                     }
+                    .compositingGroup()
 
-                    Text(device.subtitle)
-                        .font(Sumi.TypeScale.caption)
-                        .foregroundStyle(Sumi.Colors.fgMuted)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: Sumi.Spacing.inline) {
+                            Text(device.name)
+                                .font(Sumi.TypeScale.body)
+                                .foregroundStyle(Sumi.Colors.fgPrimary)
+                                .lineLimit(1)
+
+                            if store.isConnected(device) {
+                                SumiInlineBadge(text: L10n.tr("status.connected"), tone: .success)
+                            } else if isWaking {
+                                SumiInlineBadge(text: L10n.tr("status.waking"), tone: .warning)
+                            } else if let lease {
+                                let mins = max(1, lease.remainingSeconds() / 60)
+                                SumiInlineBadge(text: L10n.tr("status.lease_short", mins), tone: .warning)
+                                    .help(leaseTooltip(lease))
+                            } else if let busy = runtimeStatus?.busyLabel, !busy.isEmpty {
+                                SumiInlineBadge(text: busy, tone: .warning)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            if !store.isConnected(device) {
+                                if let ms = state.latencyMs {
+                                    let routePrefix = state.viaTunnel ? "\(state.reachableLabel ?? "tunnel") · " : ""
+                                    Text("\(routePrefix)\(ms) ms")
+                                        .font(Sumi.TypeScale.caption.monospacedDigit())
+                                        .foregroundStyle(Sumi.Colors.fgMuted)
+                                } else if !state.checking {
+                                    Text(store.onLocalNetwork ? L10n.tr("status.offline") : L10n.tr("status.remote"))
+                                        .font(Sumi.TypeScale.caption)
+                                        .foregroundStyle(Sumi.Colors.fgMuted)
+                                }
+                            }
+                        }
+
+                        Text(subtitleLine)
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(Sumi.Colors.fgMuted)
+                            .lineLimit(1)
+                    }
                 }
-
-                Spacer(minLength: 4)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
             .pointingHandCursor()
-            .onTapGesture { store.activateOrConnect(device) }
             .help(rowHelpText)
 
             HStack(spacing: 4) {
                 if store.isConnected(device) {
-                    Text(L10n.tr("device.disconnect"))
-                        .font(Sumi.TypeScale.captionMedium)
-                        .foregroundStyle(Sumi.Colors.danger)
-                        .padding(.horizontal, 8)
-                        .frame(height: 24)
-                        .background(
-                            Capsule()
-                                .fill(disconnectHovered ? Sumi.Colors.surfaceRaised : Sumi.Colors.surfaceControl)
-                        )
-                        .contentShape(Capsule())
-                        .onHover { disconnectHovered = $0 }
-                        .pointingHandCursor()
-                        .onTapGesture { store.disconnectDevice(device) }
-                        .animation(Sumi.Motion.hover, value: disconnectHovered)
-                        .help(L10n.tr("device.disconnect.help"))
+                    Button {
+                        store.disconnectDevice(device)
+                    } label: {
+                        Text(L10n.tr("device.disconnect"))
+                            .font(Sumi.TypeScale.captionMedium)
+                            .foregroundStyle(Sumi.Colors.danger)
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(
+                                Capsule()
+                                    .fill(disconnectHovered ? Sumi.Colors.dangerSoft : Sumi.Colors.surfaceControl)
+                            )
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(SumiPressableStyle())
+                    .onHover { disconnectHovered = $0 }
+                    .pointingHandCursor()
+                    .animation(Sumi.Motion.hover, value: disconnectHovered)
+                    .help(L10n.tr("device.disconnect.help"))
                 }
 
                 if device.remote.kind != .sshOnly {
@@ -593,7 +654,7 @@ private struct DeviceRowView: View {
                             .background(Circle().fill(sshHovered ? Sumi.Colors.surfaceRaised : .clear))
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SumiPressableStyle())
                     .onHover { sshHovered = $0 }
                     .pointingHandCursor()
                     .animation(Sumi.Motion.hover, value: sshHovered)
@@ -614,10 +675,39 @@ private struct DeviceRowView: View {
             if device.remote.kind != .sshOnly {
                 Button(L10n.tr("menu.ssh")) { store.openSSH(device) }
             }
+            Button(L10n.tr("menu.copy_ssh")) { store.copySSHCommand(device) }
+            if !state.isOnline, let mac = device.macAddress, !mac.isEmpty {
+                Button(L10n.tr("menu.wake")) { store.wakeDevice(device) }
+            }
+            if lease != nil {
+                Button(L10n.tr("menu.release_lease")) { store.releaseLease(for: device) }
+            }
             Divider()
             Button(L10n.tr("menu.edit")) { onEdit() }
             Button(L10n.tr("menu.remove"), role: .destructive) { store.removeDevice(id: device.id) }
         }
+    }
+
+    private var subtitleLine: String {
+        var parts: [String] = []
+        if !device.subtitle.isEmpty {
+            parts.append(device.subtitle)
+        }
+        if let lease {
+            let shortHolder = compactHolder(lease.holder)
+            if !shortHolder.isEmpty {
+                parts.append(L10n.tr("device.lease_holder", shortHolder))
+            }
+        } else if let rt = runtimeStatus, let load = rt.load, let cores = rt.cores, cores > 0, load >= 1.5 {
+            parts.append(L10n.tr("device.load", String(format: "%.1f", load), cores))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func compactHolder(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count <= 14 { return trimmed }
+        return String(trimmed.prefix(12)) + "…"
     }
 
     private var dotColor: Color {
@@ -653,82 +743,89 @@ private struct InboxRowView: View {
     let item: InboxItem
     let onOpen: () -> Void
     let onSelect: () -> Void
-    let onQuickDismiss: () -> Void
+    let onQuickApprove: () -> Void
 
     @State private var hovered = false
     @State private var trailingHovered = false
 
     var body: some View {
         HStack(alignment: .center, spacing: Sumi.Spacing.s2) {
-            HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 5.5, height: 5.5)
-                    .padding(.top, 5.5)
+            Button(action: onSelect) {
+                HStack(alignment: .top, spacing: Sumi.Spacing.s2) {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 5.5, height: 5.5)
+                        .padding(.top, 5.5)
 
-                VStack(alignment: .leading, spacing: 2.5) {
-                    Text(item.title)
-                        .font(Sumi.TypeScale.footnote)
-                        .foregroundStyle(item.status == .inProgress ? Sumi.Colors.fgSecondary : Sumi.Colors.fgPrimary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        Text(item.title)
+                            .font(Sumi.TypeScale.footnote)
+                            .foregroundStyle(item.status == .inProgress ? Sumi.Colors.fgSecondary : Sumi.Colors.fgPrimary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
 
-                    if !metaLine.isEmpty || item.status == .inProgress {
-                        HStack(spacing: 4) {
-                            if item.status == .inProgress {
-                                Text(L10n.tr("inbox.in_progress"))
-                                    .font(Sumi.TypeScale.micro)
-                                    .foregroundStyle(Sumi.Colors.success)
-                                if !metaLine.isEmpty {
-                                    Text("·")
-                                        .font(Sumi.TypeScale.caption)
-                                        .foregroundStyle(Sumi.Colors.fgFaint)
+                        if !metaLine.isEmpty || item.status == .inProgress {
+                            HStack(spacing: 4) {
+                                if item.status == .inProgress {
+                                    Text(L10n.tr("inbox.in_progress"))
+                                        .font(Sumi.TypeScale.captionMedium)
+                                        .foregroundStyle(Sumi.Colors.success)
+                                    if !metaLine.isEmpty {
+                                        Text("·")
+                                            .font(Sumi.TypeScale.caption)
+                                            .foregroundStyle(Sumi.Colors.fgFaint)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
-                            }
-                            if !metaLine.isEmpty {
-                                Text(metaLine)
-                                    .font(Sumi.TypeScale.caption)
-                                    .foregroundStyle(Sumi.Colors.fgMuted)
-                                    .lineLimit(1)
+                                if !metaLine.isEmpty {
+                                    Text(metaLine)
+                                        .font(Sumi.TypeScale.caption)
+                                        .foregroundStyle(Sumi.Colors.fgMuted)
+                                        .lineLimit(1)
+                                }
                             }
                         }
                     }
+                    Spacer(minLength: 4)
                 }
-                Spacer(minLength: 4)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
             .pointingHandCursor()
-            .onTapGesture(perform: onSelect)
             .help(L10n.tr("inbox.expand.help"))
 
             if item.source == "decide_cli" {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(trailingHovered ? Sumi.Colors.success : Sumi.Colors.fgMuted)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(trailingHovered ? Sumi.Colors.successSoft : Sumi.Colors.surfaceControl))
-                    .contentShape(Circle())
-                    .onHover { trailingHovered = $0 }
-                    .pointingHandCursor()
-                    .onTapGesture(perform: onQuickDismiss)
-                    .help(L10n.tr("inbox.quick_dismiss.help"))
+                Button(action: onQuickApprove) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(trailingHovered ? Sumi.Colors.success : Sumi.Colors.fgMuted)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(trailingHovered ? Sumi.Colors.successSoft : Sumi.Colors.surfaceControl))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(SumiPressableStyle())
+                .onHover { trailingHovered = $0 }
+                .pointingHandCursor()
+                .help(L10n.tr("inbox.quick_approve.help"))
             } else if item.destinationURL != nil {
-                Image(systemName: "link")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(trailingHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(trailingHovered ? Sumi.Colors.surfaceRaised : .clear))
-                    .contentShape(Circle())
-                    .onHover { trailingHovered = $0 }
-                    .pointingHandCursor()
-                    .onTapGesture(perform: onOpen)
-                    .help(item.url ?? L10n.tr("inbox.open_link.help"))
+                Button(action: onOpen) {
+                    Image(systemName: "link")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(trailingHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(trailingHovered ? Sumi.Colors.surfaceRaised : .clear))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(SumiPressableStyle())
+                .onHover { trailingHovered = $0 }
+                .pointingHandCursor()
+                .help(item.url ?? L10n.tr("inbox.open_link.help"))
             } else {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(hovered ? Sumi.Colors.fgSecondary : Sumi.Colors.fgFaint)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
             }
         }
         .padding(.horizontal, Sumi.Spacing.s2)
@@ -754,8 +851,8 @@ private struct InboxRowView: View {
     }
 }
 
-/// In-place detail panel rendered inside the popover's existing frame so clicking an Inbox item
-/// never resizes or shifts the MenuBarExtra NSWindow.
+/// Self-sized detail panel inside the popover with balanced summary/note proportions,
+/// Escape back navigation, and Cmd-Return quick submit.
 private struct InboxDetailView: View {
     let item: InboxItem
     let hasAgentHook: Bool
@@ -772,30 +869,34 @@ private struct InboxDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Sumi.Spacing.s2) {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text(L10n.tr("inbox.back"))
-                        .font(Sumi.TypeScale.captionMedium)
+                Button(action: onBack) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(L10n.tr("inbox.back"))
+                            .font(Sumi.TypeScale.footnote)
+                    }
+                    .foregroundStyle(backHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(backHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
                 .onHover { backHovered = $0 }
                 .pointingHandCursor()
-                .onTapGesture(perform: onBack)
 
                 Spacer(minLength: 0)
 
                 if item.destinationURL != nil {
-                    Text(L10n.tr("inbox.action.open"))
-                        .font(Sumi.TypeScale.captionMedium)
-                        .foregroundStyle(Sumi.Colors.accent.opacity(openHovered ? 0.8 : 1))
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                        .onHover { openHovered = $0 }
-                        .pointingHandCursor()
-                        .onTapGesture(perform: onOpen)
+                    Button(action: onOpen) {
+                        Text(L10n.tr("inbox.action.open"))
+                            .font(Sumi.TypeScale.footnote)
+                            .foregroundStyle(Sumi.Colors.accent.opacity(openHovered ? 0.78 : 1.0))
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { openHovered = $0 }
+                    .pointingHandCursor()
                 }
             }
             .padding(.horizontal, Sumi.Spacing.s4)
@@ -816,7 +917,7 @@ private struct InboxDetailView: View {
                         Text(item.title)
                             .font(Sumi.TypeScale.body)
                             .foregroundStyle(Sumi.Colors.fgPrimary)
-                            .lineLimit(2)
+                            .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
                         if !item.detail.isEmpty {
                             Text(item.detail)
@@ -829,18 +930,19 @@ private struct InboxDetailView: View {
 
                 if !item.summary.isEmpty && item.summary != item.detail {
                     let summaryText = Text(item.summary)
-                        .font(Sumi.TypeScale.caption)
+                        .font(Sumi.TypeScale.footnoteRegular)
                         .foregroundStyle(Sumi.Colors.fgSecondary)
-                        .lineSpacing(3.5)
+                        .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     ViewThatFits(in: .vertical) {
                         summaryText
-                        ScrollView(.vertical, showsIndicators: false) {
+                        ScrollView(.vertical, showsIndicators: true) {
                             summaryText
+                                .background(OverlayScrollerEnforcer())
                         }
-                        .frame(height: 86)
+                        .frame(height: 96)
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 9)
@@ -857,11 +959,11 @@ private struct InboxDetailView: View {
                         "",
                         text: $noteText,
                         prompt: Text(L10n.tr("inbox.note.placeholder"))
-                            .foregroundStyle(Sumi.Colors.fgMuted.opacity(0.65)),
+                            .foregroundStyle(Sumi.Colors.fgMuted.opacity(0.7)),
                         axis: .vertical
                     )
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
+                    .font(Sumi.TypeScale.footnoteRegular)
                     .foregroundStyle(Sumi.Colors.fgPrimary)
                     .lineSpacing(3)
                     .focused($fieldFocused)
@@ -869,64 +971,92 @@ private struct InboxDetailView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
                 }
-                .frame(minHeight: 72, maxHeight: .infinity, alignment: .topLeading)
+                .frame(minHeight: 74, maxHeight: 116, alignment: .topLeading)
                 .background(
                     RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                         .fill(Sumi.Colors.raised)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
-                        .strokeBorder(Sumi.Colors.fieldBorder, lineWidth: 0.5)
+                        .strokeBorder(fieldFocused ? Sumi.Colors.accent.opacity(0.55) : Sumi.Colors.fieldBorder, lineWidth: 0.5)
                 )
                 .contentShape(Rectangle())
                 .onTapGesture {
                     fieldFocused = true
                 }
 
-                HStack(spacing: Sumi.Spacing.inline) {
-                    if item.source == "decide_cli" {
-                        SumiPillButton(title: L10n.tr("inbox.action.dismiss"), role: .cardNeutral) {
-                            onAck(.drop, noteText.isEmpty ? L10n.tr("inbox.action.dismiss") : noteText)
-                        }
-                        Spacer(minLength: 0)
-                        SumiPillButton(title: L10n.tr("inbox.action.approve"), role: .success) {
-                            onAck(.done, noteText.isEmpty ? L10n.tr("inbox.action.approve") : noteText)
-                        }
-                        if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            SumiPillButton(title: L10n.tr("inbox.action.decide"), role: .commit) {
-                                onAck(.decide, noteText)
-                            }
-                        }
-                    } else {
-                        Spacer(minLength: 0)
-                        if hasAgentHook {
-                            SumiPillButton(
-                                title: item.tier == .act ? L10n.tr("inbox.action.agent") : L10n.tr("inbox.action.agent_decide"),
-                                role: .commit
-                            ) {
-                                onDispatchAgent(noteText)
-                            }
-                        } else if !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            SumiPillButton(title: L10n.tr("inbox.action.send"), role: .commit) {
-                                onAck(.decide, noteText)
-                            }
-                        }
-                        SumiPillButton(title: L10n.tr("inbox.action.done"), role: .success) {
-                            onAck(.done, noteText)
-                        }
-                    }
-                }
+                actionBar
             }
             .padding(.horizontal, Sumi.Spacing.s4)
             .padding(.vertical, Sumi.Spacing.s3)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sumi.Colors.paper)
+        .background(
+            Button("", action: submitPrimary)
+                .keyboardShortcut(.return, modifiers: .command)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityRepresentation { EmptyView() }
+        )
         .onChange(of: fieldFocused) { _, focused in
             if focused {
                 NSApp.activate(ignoringOtherApps: true)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var actionBar: some View {
+        let trimmed = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
+        HStack(spacing: Sumi.Spacing.inline) {
+            if item.source == "decide_cli" {
+                SumiPillButton(title: L10n.tr("inbox.action.dismiss"), role: .cardNeutral) {
+                    onAck(.drop, trimmed.isEmpty ? L10n.tr("inbox.action.dismiss") : trimmed)
+                }
+                Spacer(minLength: 0)
+                SumiPillButton(title: L10n.tr("inbox.action.approve"), role: .success) {
+                    onAck(.done, trimmed.isEmpty ? L10n.tr("inbox.action.approve") : trimmed)
+                }
+                if !trimmed.isEmpty {
+                    SumiPillButton(title: L10n.tr("inbox.action.decide"), role: .commit) {
+                        onAck(.decide, trimmed)
+                    }
+                }
+            } else {
+                Spacer(minLength: 0)
+                if hasAgentHook {
+                    SumiPillButton(
+                        title: item.tier == .act ? L10n.tr("inbox.action.agent") : L10n.tr("inbox.action.agent_decide"),
+                        role: .commit
+                    ) {
+                        onDispatchAgent(trimmed)
+                    }
+                } else if !trimmed.isEmpty {
+                    SumiPillButton(title: L10n.tr("inbox.action.send"), role: .commit) {
+                        onAck(.decide, trimmed)
+                    }
+                }
+                SumiPillButton(title: L10n.tr("inbox.action.done"), role: .success) {
+                    onAck(.done, trimmed)
+                }
+            }
+        }
+    }
+
+    private func submitPrimary() {
+        let trimmed = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if item.source == "decide_cli" {
+            if !trimmed.isEmpty {
+                onAck(.decide, trimmed)
+            } else {
+                onAck(.done, L10n.tr("inbox.action.approve"))
+            }
+        } else if hasAgentHook {
+            onDispatchAgent(trimmed)
+        } else if !trimmed.isEmpty {
+            onAck(.decide, trimmed)
+        } else {
+            onAck(.done, "")
         }
     }
 
@@ -937,8 +1067,7 @@ private struct InboxDetailView: View {
 }
 
 /// Keeps SwiftUI's `MenuBarExtra(.window)` hosting NSWindow tightly sized to the content height
-/// whenever sections expand or collapse (e.g. Inbox emptying or Discover opening/closing),
-/// anchored to the top edge below the menu bar so no blank white margins appear above or below.
+/// whenever sections expand or collapse, anchored to the top edge below the menu bar.
 private struct PopoverWindowSizeSync: NSViewRepresentable {
     let targetSize: CGSize
 

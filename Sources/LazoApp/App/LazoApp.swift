@@ -115,11 +115,40 @@ struct LazoApp: App {
         return img
     }()
 
+    /// Subtle vermilion dot at the top-right corner of the template mark when urgent items exist.
+    /// Keeps the original Lazo logo intact with no warning triangle or badge number.
+    private static func urgentMenuBarLogo() -> NSImage? {
+        guard let base = menuBarLogo else { return nil }
+        let size = NSSize(width: 20.5, height: 16.0)
+        let composed = NSImage(size: size, flipped: false) { _ in
+            NSColor.labelColor.set()
+            let drawRect = NSRect(x: 0, y: 0, width: base.size.width, height: base.size.height)
+            if let cg = base.cgImage(forProposedRect: nil, context: nil, hints: nil),
+               let ctx = NSGraphicsContext.current?.cgContext {
+                ctx.saveGState()
+                ctx.clip(to: drawRect, mask: cg)
+                ctx.setFillColor(NSColor.labelColor.cgColor)
+                ctx.fill(drawRect)
+                ctx.restoreGState()
+            } else {
+                base.draw(in: drawRect)
+            }
+            let dotRect = NSRect(x: size.width - 5.0, y: size.height - 5.0, width: 4.5, height: 4.5)
+            NSColor(srgbRed: 0.85, green: 0.28, blue: 0.24, alpha: 1.0).setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+            return true
+        }
+        composed.isTemplate = false
+        return composed
+    }
+
     var body: some Scene {
         MenuBarExtra {
             LazoPopoverView(store: store)
         } label: {
-            if let logo = Self.menuBarLogo {
+            if store.urgentInboxCount > 0, let urgent = Self.urgentMenuBarLogo() {
+                Image(nsImage: urgent)
+            } else if let logo = Self.menuBarLogo {
                 Image(nsImage: logo)
             } else {
                 Image(systemName: "link.circle")

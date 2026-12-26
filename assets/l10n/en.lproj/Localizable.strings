@@ -5,10 +5,13 @@
 "status.remote" = "Remote";
 "status.connected" = "Connected";
 "status.agent_busy" = "Agent Busy";
+"status.waking" = "Waking…";
+"status.lease_short" = "Lease · %dm";
 
 "header.add.help" = "Discover or add machine";
 "header.config.help" = "Open ~/.config/lazo/config.json";
 "header.refresh.help" = "Refresh devices and inbox";
+"header.menu.help" = "Preferences and actions";
 
 "discover.title" = "Nearby & SSH machines";
 "discover.rescan" = "Rescan";
@@ -30,13 +33,20 @@
 "form.constraints" = "Rule";
 "form.constraints_placeholder" = "Optional constraint for agents";
 "form.delete" = "Remove";
+"form.delete_confirm" = "Confirm Remove";
 "form.cancel" = "Cancel";
 "form.save" = "Save";
 
 "menu.connect" = "Connect";
 "menu.ssh" = "Open SSH";
+"menu.copy_ssh" = "Copy SSH Command";
+"menu.wake" = "Wake Machine (WoL)";
+"menu.release_lease" = "Release Lease";
 "menu.edit" = "Edit Machine…";
 "menu.remove" = "Remove Machine";
+"menu.high_perf" = "High-Perf Screen";
+"menu.edit_config" = "Edit config.json";
+"menu.quit" = "Quit Lazo";
 
 "toast.added_devices" = "Added %d machine(s)";
 "toast.device_saved" = "Saved %@";
@@ -59,6 +69,8 @@
 "device.rdp.help" = "Open RDP to %@%@%@";
 "device.fallback.help" = "Open %@ for %@ (off-LAN)";
 "device.lease.help" = "Leased by %@ (%dm left): %@";
+"device.lease_holder" = "Holder: %@";
+"device.load" = "Load %@ / %d cores";
 
 "inbox.tab.inbox" = "Inbox";
 "inbox.tab.decisions" = "Decisions";
@@ -83,6 +95,7 @@
 "inbox.expand.help" = "Expand to view details and act";
 "inbox.collapse.help" = "Collapse";
 "inbox.quick_dismiss.help" = "Mark resolved and remove";
+"inbox.quick_approve.help" = "Approve with recommendation";
 "inbox.open_link.help" = "Open source link";
 
 "sync.pending" = "%d pending sync";
@@ -102,6 +115,12 @@
 "toast.no_host" = "No host configured for %@";
 "toast.windows_app_missing" = "Windows App missing; brew command copied";
 "toast.ssh_failed" = "SSH launch failed: %@";
+"toast.ssh_copied" = "Copied SSH command for %@";
+"toast.waking" = "Sending wake packet to %@…";
+"toast.woke" = "%@ is awake (%ds)";
+"toast.wake_timeout" = "%@ did not answer wake";
+"toast.releasing_lease" = "Releasing lease on %@…";
+"toast.lease_released" = "Lease released on %@";
 "toast.logs_failed" = "Failed to open logs";
 "toast.app_not_found" = "App not found: %@";
 "toast.marked_in_progress" = "Marked in progress…";

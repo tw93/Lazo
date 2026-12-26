@@ -967,4 +967,21 @@ final class LazoCoreTests: XCTestCase {
         XCTAssertEqual(released, .released(wasHeld: true))
         XCTAssertEqual(try fallbackStore.check(device: "m2pro", holder: "agent-b"), .free)
     }
+
+    func testInboxConfigWatchPathsAndRenderCommandRoundTrip() throws {
+        let cfg = LazoConfig(
+            devices: [],
+            inbox: InboxConfig(
+                enabled: true,
+                stateFile: "~/.local/state/lazo/inbox.json",
+                renderCommand: ["/usr/bin/python3", "~/.config/lazo/adapter.py", "render"],
+                watchPaths: ["~/.local/state/example/decisions.json", "~/.local/state/example/notify.json"]
+            )
+        )
+        let cfgURL = tempDir.appendingPathComponent("inbox-watch-config.json")
+        try LazoConfigLoader.save(cfg, to: cfgURL)
+        let loaded = try LazoConfigLoader.load(from: cfgURL)
+        XCTAssertEqual(loaded.inbox?.renderCommand, ["/usr/bin/python3", "~/.config/lazo/adapter.py", "render"])
+        XCTAssertEqual(loaded.inbox?.watchPaths, ["~/.local/state/example/decisions.json", "~/.local/state/example/notify.json"])
+    }
 }

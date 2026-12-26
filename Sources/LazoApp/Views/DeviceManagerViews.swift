@@ -27,11 +27,16 @@ struct DiscoverListView: View {
                             .font(Sumi.TypeScale.caption)
                             .foregroundStyle(Sumi.Colors.fgMuted)
                     } else {
-                        Text(L10n.tr("discover.rescan"))
-                            .font(Sumi.TypeScale.caption)
-                            .foregroundStyle(Sumi.Colors.accent)
-                            .pointingHandCursor()
-                            .onTapGesture { store.scanForDevices() }
+                        Button {
+                            store.scanForDevices()
+                        } label: {
+                            Text(L10n.tr("discover.rescan"))
+                                .font(Sumi.TypeScale.captionMedium)
+                                .foregroundStyle(Sumi.Colors.accent)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .pointingHandCursor()
                     }
                 }
             }
@@ -77,9 +82,9 @@ struct DiscoverListView: View {
                     let chosen = availableHosts.filter { selectedIDs.contains($0.id) }
                     SumiPillButton(
                         title: L10n.tr("discover.add_selected", chosen.count),
-                        role: chosen.isEmpty ? .neutral : .commit
+                        role: .commit,
+                        enabled: !chosen.isEmpty
                     ) {
-                        guard !chosen.isEmpty else { return }
                         store.addDiscoveredHosts(chosen)
                         selectedIDs.removeAll()
                         onDone()
@@ -93,7 +98,6 @@ struct DiscoverListView: View {
             .padding(.top, 2)
         }
         .onChange(of: store.discoveredHosts) { _, _ in
-            // Auto-select newly discovered machines on first scan
             for h in availableHosts {
                 selectedIDs.insert(h.id)
             }
@@ -123,45 +127,40 @@ private struct DiscoverRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(selected ? Sumi.Colors.accent : Sumi.Colors.fgFaint)
+        Button(action: onToggle) {
+            HStack(spacing: 8) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(selected ? Sumi.Colors.accent : Sumi.Colors.fgFaint)
 
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(host.name)
-                        .font(Sumi.TypeScale.footnote)
-                        .foregroundStyle(Sumi.Colors.fgPrimary)
-                        .lineLimit(1)
-                    Text(kindBadge)
-                        .font(Sumi.TypeScale.micro)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(host.name)
+                            .font(Sumi.TypeScale.footnote)
+                            .foregroundStyle(Sumi.Colors.fgPrimary)
+                            .lineLimit(1)
+                        SumiInlineBadge(text: kindBadge, tone: .neutral)
+                    }
+                    Text(host.address)
+                        .font(Sumi.TypeScale.caption.monospacedDigit())
                         .foregroundStyle(Sumi.Colors.fgMuted)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(
-                            RoundedRectangle(cornerRadius: Sumi.Radius.xs, style: .continuous)
-                                .fill(Sumi.Colors.surfaceControl)
-                        )
+                        .lineLimit(1)
                 }
-                Text(host.address)
-                    .font(Sumi.TypeScale.caption.monospacedDigit())
-                    .foregroundStyle(Sumi.Colors.fgMuted)
-                    .lineLimit(1)
-            }
 
-            Spacer(minLength: 0)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                    .fill(hovered ? Sumi.Colors.surfaceControl : .clear)
+            )
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
-                .fill(hovered ? Sumi.Colors.surfaceControl : .clear)
-        )
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .pointingHandCursor()
-        .onTapGesture(perform: onToggle)
+        .animation(Sumi.Motion.hover, value: hovered)
     }
 }
 
@@ -177,6 +176,7 @@ struct DeviceFormView: View {
     @State private var username: String
     @State private var subtitle: String
     @State private var constraints: String
+    @State private var confirmingDelete = false
     @FocusState private var nameFocused: Bool
 
     init(
@@ -223,12 +223,22 @@ struct DeviceFormView: View {
 
             HStack(spacing: Sumi.Spacing.inline) {
                 if let onDelete {
-                    SumiPillButton(title: L10n.tr("form.delete"), role: .cardNeutral, action: onDelete)
+                    if confirmingDelete {
+                        SumiPillButton(title: L10n.tr("form.delete_confirm"), role: .danger) {
+                            onDelete()
+                        }
+                    } else {
+                        SumiPillButton(title: L10n.tr("form.delete"), role: .cardNeutral) {
+                            confirmingDelete = true
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
-                SumiPillButton(title: L10n.tr("form.cancel"), role: .cardNeutral, action: onCancel)
-                SumiPillButton(title: L10n.tr("form.save"), role: canSave ? .commit : .neutral) {
-                    guard canSave else { return }
+                SumiPillButton(title: L10n.tr("form.cancel"), role: .cardNeutral) {
+                    confirmingDelete = false
+                    onCancel()
+                }
+                SumiPillButton(title: L10n.tr("form.save"), role: .commit, enabled: canSave) {
                     onSave(buildDeviceConfig())
                 }
             }
@@ -236,12 +246,22 @@ struct DeviceFormView: View {
         }
         .padding(12)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Sumi.Radius.md, style: .continuous)
                 .fill(Sumi.Colors.drawerGround)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Sumi.Radius.md, style: .continuous)
                 .strokeBorder(Sumi.Colors.hairline, lineWidth: 0.5)
+        )
+        .background(
+            Button("") {
+                guard canSave else { return }
+                onSave(buildDeviceConfig())
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityRepresentation { EmptyView() }
         )
         .onAppear {
             NSApp.activate(ignoringOtherApps: true)
@@ -253,16 +273,20 @@ struct DeviceFormView: View {
 
     private func kindPill(_ title: String, value: RemoteKind) -> some View {
         let active = (kind == value)
-        return Text(title)
-            .font(Sumi.TypeScale.captionMedium)
-            .foregroundStyle(active ? Sumi.Colors.commitInk : Sumi.Colors.fgSecondary)
-            .padding(.horizontal, 9)
-            .frame(height: 24)
-            .background(Capsule().fill(active ? Sumi.Colors.commitFill : Sumi.Colors.cardButton))
-            .overlay(Capsule().strokeBorder(active ? .clear : Sumi.Colors.hairline, lineWidth: 0.5))
-            .contentShape(Capsule())
-            .pointingHandCursor()
-            .onTapGesture { kind = value }
+        return Button {
+            kind = value
+        } label: {
+            Text(title)
+                .font(Sumi.TypeScale.captionMedium)
+                .foregroundStyle(active ? Sumi.Colors.commitInk : Sumi.Colors.fgSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(Capsule().fill(active ? Sumi.Colors.commitFill : Sumi.Colors.cardButton))
+                .overlay(Capsule().strokeBorder(active ? .clear : Sumi.Colors.hairline, lineWidth: 0.5))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(SumiPressableStyle())
+        .pointingHandCursor()
     }
 
     private func formField(_ label: String, text: Binding<String>, placeholder: String) -> some View {
@@ -270,10 +294,11 @@ struct DeviceFormView: View {
             Text(label)
                 .font(Sumi.TypeScale.caption)
                 .foregroundStyle(Sumi.Colors.fgMuted)
-                .frame(width: 48, alignment: .leading)
-            TextField("", text: text, prompt: Text(placeholder).foregroundStyle(Sumi.Colors.fgFaint))
+                .frame(width: 64, alignment: .leading)
+                .lineLimit(1)
+            TextField("", text: text, prompt: Text(placeholder).foregroundStyle(Sumi.Colors.fgMuted.opacity(0.65)))
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .font(Sumi.TypeScale.footnoteRegular)
                 .foregroundStyle(Sumi.Colors.fgPrimary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)

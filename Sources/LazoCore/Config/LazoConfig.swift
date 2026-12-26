@@ -311,6 +311,8 @@ public struct InboxConfig: Codable, Sendable, Equatable {
     public var stateFile: String?
     public var acksQueueFile: String?
     public var pullCommand: [String]?
+    public var renderCommand: [String]?
+    public var watchPaths: [String]?
     public var ackCommand: [String]?
     public var flushCommand: [String]?
     public var agentCommand: [String]?
@@ -323,6 +325,8 @@ public struct InboxConfig: Codable, Sendable, Equatable {
         case stateFile = "state_file"
         case acksQueueFile = "acks_queue_file"
         case pullCommand = "pull_command"
+        case renderCommand = "render_command"
+        case watchPaths = "watch_paths"
         case ackCommand = "ack_command"
         case flushCommand = "flush_command"
         case agentCommand = "agent_command"
@@ -336,6 +340,8 @@ public struct InboxConfig: Codable, Sendable, Equatable {
         stateFile: String? = nil,
         acksQueueFile: String? = nil,
         pullCommand: [String]? = nil,
+        renderCommand: [String]? = nil,
+        watchPaths: [String]? = nil,
         ackCommand: [String]? = nil,
         flushCommand: [String]? = nil,
         agentCommand: [String]? = nil,
@@ -347,6 +353,8 @@ public struct InboxConfig: Codable, Sendable, Equatable {
         self.stateFile = stateFile
         self.acksQueueFile = acksQueueFile
         self.pullCommand = pullCommand
+        self.renderCommand = renderCommand
+        self.watchPaths = watchPaths
         self.ackCommand = ackCommand
         self.flushCommand = flushCommand
         self.agentCommand = agentCommand

@@ -318,6 +318,11 @@ public struct InboxStore: Sendable {
         return Self.runHook(argv: cmd, stdinData: nil)
     }
 
+    public func renderLocal() -> HookRunResult? {
+        guard let cmd = config.renderCommand, !cmd.isEmpty else { return nil }
+        return Self.runHook(argv: cmd, stdinData: nil)
+    }
+
     public func ack(_ payload: InboxAckPayload) -> HookRunResult {
         try? applyLocalAck(payload)
         guard let cmd = config.ackCommand, !cmd.isEmpty else {

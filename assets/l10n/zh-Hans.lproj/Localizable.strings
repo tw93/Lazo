@@ -5,10 +5,13 @@
 "status.remote" = "远端";
 "status.connected" = "已连接";
 "status.agent_busy" = "Agent 占用";
+"status.waking" = "唤醒中…";
+"status.lease_short" = "租约 · %dm";
 
 "header.add.help" = "发现或添加设备";
 "header.config.help" = "打开配置文件 ~/.config/lazo/config.json";
 "header.refresh.help" = "刷新设备状态与待办";
+"header.menu.help" = "偏好设置与更多操作";
 
 "discover.title" = "发现附近设备";
 "discover.rescan" = "重新扫描";
@@ -30,13 +33,20 @@
 "form.constraints" = "约束";
 "form.constraints_placeholder" = "可选，给 Agent 的红线说明";
 "form.delete" = "移除";
+"form.delete_confirm" = "确认移除";
 "form.cancel" = "取消";
 "form.save" = "保存";
 
 "menu.connect" = "连接";
 "menu.ssh" = "打开 SSH";
+"menu.copy_ssh" = "复制 SSH 命令";
+"menu.wake" = "唤醒设备（WoL）";
+"menu.release_lease" = "释放租约";
 "menu.edit" = "编辑设备…";
 "menu.remove" = "移除设备";
+"menu.high_perf" = "高性能投屏";
+"menu.edit_config" = "编辑 config.json";
+"menu.quit" = "退出 Lazo";
 
 "toast.added_devices" = "已加入 %d 台设备";
 "toast.device_saved" = "已保存 %@";
@@ -59,6 +69,8 @@
 "device.rdp.help" = "点击打开 %@ RDP 远程桌面%@%@";
 "device.fallback.help" = "非局域网：点击打开 %@ 连接 %@";
 "device.lease.help" = "由 %@ 占用（剩余 %d 分钟）：%@";
+"device.lease_holder" = "占用：%@";
+"device.load" = "负载 %@ / %d 核";
 
 "inbox.tab.inbox" = "巡检";
 "inbox.tab.decisions" = "拍板";
@@ -83,6 +95,7 @@
 "inbox.expand.help" = "点击展开详情并处置";
 "inbox.collapse.help" = "收起";
 "inbox.quick_dismiss.help" = "一键标记已处理并移出列表";
+"inbox.quick_approve.help" = "按建议一键批准";
 "inbox.open_link.help" = "打开原链接";
 
 "sync.pending" = "有 %d 条拍板待同步";
@@ -102,6 +115,12 @@
 "toast.no_host" = "%@ 未配置主机地址";
 "toast.windows_app_missing" = "未装 Windows App，已复制安装命令";
 "toast.ssh_failed" = "打开 SSH 失败：%@";
+"toast.ssh_copied" = "已复制 %@ 的 SSH 命令";
+"toast.waking" = "正在唤醒 %@…";
+"toast.woke" = "%@ 已唤醒（%d 秒）";
+"toast.wake_timeout" = "%@ 唤醒超时未响应";
+"toast.releasing_lease" = "正在释放 %@ 租约…";
+"toast.lease_released" = "已释放 %@ 租约";
 "toast.logs_failed" = "打开巡检日志失败";
 "toast.app_not_found" = "未找到应用：%@";
 "toast.marked_in_progress" = "已标为处理中，同步中…";
