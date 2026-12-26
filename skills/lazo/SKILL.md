@@ -1,6 +1,6 @@
 ---
 name: lazo
-description: Coordinate remote machines, exclusive device leases, file transfers, clean git-snapshot remote runs, headless USB phone control, and screenshot validation via the `lazo` CLI or MCP server. Use whenever multiple coding agents share build/test Macs, Windows VMs, Linux boxes, or USB test phones.
+description: Coordinates remote machines, exclusive device leases, file transfers, git-snapshot remote runs, and headless USB phone control via `lazo` CLI or MCP. Use when sharing Macs, Windows VMs, Linux boxes, or USB phones. Not for local M5 UI clicks.
 ---
 
 # Lazo Multi-Machine & Phone Skill
