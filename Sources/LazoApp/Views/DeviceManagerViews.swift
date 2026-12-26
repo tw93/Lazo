@@ -5,16 +5,159 @@ import SwiftUI
 struct DiscoverListView: View {
     @ObservedObject var store: FleetStore
     let showHeader: Bool
+    let embedded: Bool
+    let onBack: (() -> Void)?
     let onSwitchToManual: () -> Void
     let onDone: () -> Void
 
     @State private var selectedIDs: Set<String> = []
+    @State private var backHovered = false
+
+    init(
+        store: FleetStore,
+        showHeader: Bool = true,
+        embedded: Bool = false,
+        onBack: (() -> Void)? = nil,
+        onSwitchToManual: @escaping () -> Void,
+        onDone: @escaping () -> Void
+    ) {
+        self.store = store
+        self.showHeader = showHeader
+        self.embedded = embedded
+        self.onBack = onBack
+        self.onSwitchToManual = onSwitchToManual
+        self.onDone = onDone
+    }
 
     private var availableHosts: [DiscoveredHost] {
         store.discoveredHosts.filter { !store.isAlreadyConfigured($0) }
     }
 
     var body: some View {
+        if embedded {
+            embeddedBody
+        } else {
+            subpageBody
+        }
+    }
+
+    private var subpageBody: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Sumi.Spacing.s2) {
+                if let onBack {
+                    Button(action: onBack) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(L10n.tr("inbox.back"))
+                                .font(Sumi.TypeScale.footnote)
+                        }
+                        .foregroundStyle(backHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { backHovered = $0 }
+                    .pointingHandCursor()
+                }
+
+                Spacer(minLength: 0)
+
+                if store.isDiscovering {
+                    Text(L10n.tr("empty.scanning"))
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgMuted)
+                } else {
+                    Button {
+                        store.scanForDevices()
+                    } label: {
+                        Text(L10n.tr("discover.rescan"))
+                            .font(Sumi.TypeScale.captionMedium)
+                            .foregroundStyle(Sumi.Colors.accent)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHandCursor()
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
+            Rectangle()
+                .fill(Sumi.Colors.hairline)
+                .frame(height: 0.5)
+
+            VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
+                Text(L10n.tr("discover.title"))
+                    .font(Sumi.TypeScale.footnote)
+                    .foregroundStyle(Sumi.Colors.fgPrimary)
+                    .padding(.horizontal, 8)
+
+                if store.isDiscovering && availableHosts.isEmpty {
+                    HStack(spacing: Sumi.Spacing.s2) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(L10n.tr("discover.scanning_hint"))
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(Sumi.Colors.fgMuted)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
+                    Spacer(minLength: 0)
+                } else if availableHosts.isEmpty {
+                    Text(store.hasCompletedInitialScan ? L10n.tr("discover.none_found") : L10n.tr("empty.body"))
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                    Spacer(minLength: 0)
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(spacing: 2) {
+                            ForEach(availableHosts.prefix(12)) { host in
+                                DiscoverRow(
+                                    host: host,
+                                    selected: selectedIDs.contains(host.id)
+                                ) {
+                                    if selectedIDs.contains(host.id) {
+                                        selectedIDs.remove(host.id)
+                                    } else {
+                                        selectedIDs.insert(host.id)
+                                    }
+                                }
+                            }
+                        }
+                        .background(OverlayScrollerEnforcer())
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                }
+
+                actionFooter
+                    .padding(.horizontal, 8)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, Sumi.Spacing.s3)
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .background(Sumi.Colors.paper)
+        .onChange(of: store.discoveredHosts) { _, _ in
+            for h in availableHosts {
+                selectedIDs.insert(h.id)
+            }
+        }
+        .onAppear {
+            for h in availableHosts {
+                selectedIDs.insert(h.id)
+            }
+            if !store.hasCompletedInitialScan && !store.isDiscovering {
+                store.scanForDevices()
+            }
+        }
+    }
+
+    private var embeddedBody: some View {
         VStack(alignment: .leading, spacing: Sumi.Spacing.s2) {
             if showHeader {
                 HStack {
@@ -57,7 +200,7 @@ struct DiscoverListView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 4)
             } else {
-                VStack(spacing: 3) {
+                VStack(spacing: 2) {
                     ForEach(availableHosts.prefix(8)) { host in
                         DiscoverRow(
                             host: host,
@@ -73,29 +216,8 @@ struct DiscoverListView: View {
                 }
             }
 
-            HStack(spacing: Sumi.Spacing.inline) {
-                SumiPillButton(title: L10n.tr("discover.add_manual"), role: .cardNeutral) {
-                    onSwitchToManual()
-                }
-                Spacer(minLength: 0)
-                if !availableHosts.isEmpty {
-                    let chosen = availableHosts.filter { selectedIDs.contains($0.id) }
-                    SumiPillButton(
-                        title: L10n.tr("discover.add_selected", chosen.count),
-                        role: .commit,
-                        enabled: !chosen.isEmpty
-                    ) {
-                        store.addDiscoveredHosts(chosen)
-                        selectedIDs.removeAll()
-                        onDone()
-                    }
-                } else if !store.isDiscovering {
-                    SumiPillButton(title: L10n.tr("empty.scan"), role: .commit) {
-                        store.scanForDevices()
-                    }
-                }
-            }
-            .padding(.top, 2)
+            actionFooter
+                .padding(.top, 2)
         }
         .onChange(of: store.discoveredHosts) { _, _ in
             for h in availableHosts {
@@ -108,6 +230,31 @@ struct DiscoverListView: View {
             }
             if !store.hasCompletedInitialScan && !store.isDiscovering {
                 store.scanForDevices()
+            }
+        }
+    }
+
+    private var actionFooter: some View {
+        HStack(spacing: Sumi.Spacing.inline) {
+            SumiPillButton(title: L10n.tr("discover.add_manual"), role: .cardNeutral) {
+                onSwitchToManual()
+            }
+            Spacer(minLength: 0)
+            if !availableHosts.isEmpty {
+                let chosen = availableHosts.filter { selectedIDs.contains($0.id) }
+                SumiPillButton(
+                    title: L10n.tr("discover.add_selected", chosen.count),
+                    role: .commit,
+                    enabled: !chosen.isEmpty
+                ) {
+                    store.addDiscoveredHosts(chosen)
+                    selectedIDs.removeAll()
+                    onDone()
+                }
+            } else if !store.isDiscovering {
+                SumiPillButton(title: L10n.tr("empty.scan"), role: .commit) {
+                    store.scanForDevices()
+                }
             }
         }
     }
@@ -177,6 +324,7 @@ struct DeviceFormView: View {
     @State private var subtitle: String
     @State private var constraints: String
     @State private var confirmingDelete = false
+    @State private var backHovered = false
     @FocusState private var nameFocused: Bool
 
     init(
@@ -203,56 +351,86 @@ struct DeviceFormView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(editing == nil ? L10n.tr("form.add_title") : L10n.tr("form.edit_title"))
-                .font(Sumi.TypeScale.footnote)
-                .foregroundStyle(Sumi.Colors.fgPrimary)
-
-            HStack(spacing: 4) {
-                kindPill(L10n.tr("form.kind.mac"), value: .macScreen)
-                kindPill(L10n.tr("form.kind.rdp"), value: .windowsRDP)
-                kindPill(L10n.tr("form.kind.ssh"), value: .sshOnly)
-            }
-
-            formField(L10n.tr("form.name"), text: $name, placeholder: "Mac mini")
-                .focused($nameFocused)
-            formField(L10n.tr("form.host"), text: $address, placeholder: "192.0.2.20 / mac-mini.local")
-            formField(L10n.tr("form.user"), text: $username, placeholder: NSUserName())
-            formField(L10n.tr("form.subtitle"), text: $subtitle, placeholder: L10n.tr("form.subtitle_placeholder"))
-            formField(L10n.tr("form.constraints"), text: $constraints, placeholder: L10n.tr("form.constraints_placeholder"))
-
-            HStack(spacing: Sumi.Spacing.inline) {
-                if let onDelete {
-                    if confirmingDelete {
-                        SumiPillButton(title: L10n.tr("form.delete_confirm"), role: .danger) {
-                            onDelete()
-                        }
-                    } else {
-                        SumiPillButton(title: L10n.tr("form.delete"), role: .cardNeutral) {
-                            confirmingDelete = true
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-                SumiPillButton(title: L10n.tr("form.cancel"), role: .cardNeutral) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Sumi.Spacing.s2) {
+                Button {
                     confirmingDelete = false
                     onCancel()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(L10n.tr("inbox.back"))
+                            .font(Sumi.TypeScale.footnote)
+                    }
+                    .foregroundStyle(backHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
-                SumiPillButton(title: L10n.tr("form.save"), role: .commit, enabled: canSave) {
-                    onSave(buildDeviceConfig())
+                .buttonStyle(.plain)
+                .onHover { backHovered = $0 }
+                .pointingHandCursor()
+
+                Spacer(minLength: 0)
+
+                Text(editing == nil ? L10n.tr("form.add_title") : L10n.tr("form.edit_title"))
+                    .font(Sumi.TypeScale.footnote)
+                    .foregroundStyle(Sumi.Colors.fgPrimary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
+            Rectangle()
+                .fill(Sumi.Colors.hairline)
+                .frame(height: 0.5)
+
+            VStack(alignment: .leading, spacing: Sumi.Spacing.s3) {
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 4) {
+                            kindPill(L10n.tr("form.kind.mac"), value: .macScreen)
+                            kindPill(L10n.tr("form.kind.rdp"), value: .windowsRDP)
+                            kindPill(L10n.tr("form.kind.ssh"), value: .sshOnly)
+                        }
+
+                        formField(L10n.tr("form.name"), text: $name, placeholder: "Mac mini")
+                            .focused($nameFocused)
+                        formField(L10n.tr("form.host"), text: $address, placeholder: "192.0.2.20 / mac-mini.local")
+                        formField(L10n.tr("form.user"), text: $username, placeholder: NSUserName())
+                        formField(L10n.tr("form.subtitle"), text: $subtitle, placeholder: L10n.tr("form.subtitle_placeholder"))
+                        formField(L10n.tr("form.constraints"), text: $constraints, placeholder: L10n.tr("form.constraints_placeholder"))
+                    }
+                    .background(OverlayScrollerEnforcer())
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+
+                HStack(spacing: Sumi.Spacing.inline) {
+                    if let onDelete {
+                        if confirmingDelete {
+                            SumiPillButton(title: L10n.tr("form.delete_confirm"), role: .danger) {
+                                onDelete()
+                            }
+                        } else {
+                            SumiPillButton(title: L10n.tr("form.delete"), role: .cardNeutral) {
+                                confirmingDelete = true
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    SumiPillButton(title: L10n.tr("form.cancel"), role: .cardNeutral) {
+                        confirmingDelete = false
+                        onCancel()
+                    }
+                    SumiPillButton(title: L10n.tr("form.save"), role: .commit, enabled: canSave) {
+                        onSave(buildDeviceConfig())
+                    }
                 }
             }
-            .padding(.top, 2)
+            .padding(.horizontal, 14)
+            .padding(.vertical, Sumi.Spacing.s3)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: Sumi.Radius.md, style: .continuous)
-                .fill(Sumi.Colors.drawerGround)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Sumi.Radius.md, style: .continuous)
-                .strokeBorder(Sumi.Colors.hairline, lineWidth: 0.5)
-        )
+        .background(Sumi.Colors.paper)
         .background(
             Button("") {
                 guard canSave else { return }

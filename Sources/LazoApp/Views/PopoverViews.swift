@@ -20,7 +20,26 @@ struct LazoPopoverView: View {
     @State private var retryHovered = false
     @State private var contentHeight: CGFloat = 0
     @State private var mainBodyHeight: CGFloat = 0
-    @State private var detailSettled = true
+    @State private var inboxListMinHeight: CGFloat = 0
+    @State private var subpageSettled = true
+
+    private var lockedBodyHeight: CGFloat {
+        max(mainBodyHeight, 240)
+    }
+
+    private var isShowingSubpage: Bool {
+        selectedInboxItem != nil || panel != .none
+    }
+
+    private var subpageKey: String {
+        if let id = selectedInboxItemID { return "inbox:\(id)" }
+        switch panel {
+        case .none: return "home"
+        case .discover: return "discover"
+        case .manualAdd: return "manualAdd"
+        case .edit(let dev): return "edit:\(dev.id)"
+        }
+    }
 
     private var activeTab: InboxTab {
         if inboxTab == .inbox && store.inboxItems.isEmpty && !store.decideItems.isEmpty {
@@ -40,76 +59,50 @@ struct LazoPopoverView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            VStack(alignment: .leading, spacing: 0) {
-                headerBar
-                sectionHairline
+        VStack(alignment: .leading, spacing: 0) {
+            headerBar
+            sectionHairline
 
-                if let item = selectedInboxItem {
-                    InboxDetailView(
-                        item: item,
-                        hasAgentHook: store.hasAgentHook,
-                        minBodyHeight: mainBodyHeight,
-                        onBack: {
-                            selectedInboxItemID = nil
-                        },
-                        onOpen: { store.openItem(item) },
-                        onAck: { status, note in
-                            selectedInboxItemID = nil
-                            store.acknowledgeItem(item, status: status, note: note)
-                        },
-                        onDispatchAgent: { note in
-                            selectedInboxItemID = nil
-                            store.dispatchItemToAgent(item, note: note)
-                        }
-                    )
-                    .opacity(detailSettled ? 1.0 : 0.88)
-                    .onAppear {
-                        detailSettled = false
-                        withAnimation(Sumi.Motion.hover) {
-                            detailSettled = true
+            if isShowingSubpage {
+                subpageBody
+                    .frame(height: lockedBodyHeight, alignment: .top)
+                    .opacity(subpageSettled ? 1.0 : 0.88)
+                    .onAppear { settleSubpage() }
+                    .onChange(of: subpageKey) { _, _ in settleSubpage() }
+            } else {
+                homeBody
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height.rounded(.up)
+                    } action: { newHeight in
+                        if newHeight > 0 {
+                            mainBodyHeight = max(mainBodyHeight, newHeight)
                         }
                     }
-                } else {
-                    mainBody
-                        .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.size.height.rounded(.up)
-                        } action: { newHeight in
-                            if newHeight > 0 {
-                                mainBodyHeight = newHeight
-                            }
-                        }
-                }
-
-                if store.pendingSyncCount > 0 {
-                    sectionHairline
-                    pendingSyncBanner
-                }
-
-                if let toast = store.toastMessage {
-                    sectionHairline
-                    toastBanner(toast)
-                }
-            }
-            .animation(Sumi.Motion.hover, value: store.toastMessage)
-            .accessibilityHidden(showSettingsMenu)
-            .allowsHitTesting(!showSettingsMenu)
-
-            if showSettingsMenu {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { showSettingsMenu = false }
-
-                settingsMenuCard
-                    .padding(.top, 38)
-                    .padding(.trailing, 10)
-                    .transition(.opacity)
-                    .accessibilityAddTraits(.isModal)
             }
         }
+        .accessibilityHidden(showSettingsMenu)
+        .allowsHitTesting(!showSettingsMenu)
         .frame(width: 348)
         .fixedSize(horizontal: false, vertical: true)
         .background(Sumi.Colors.paper)
+        .overlay(alignment: .bottom) {
+            floatingBottomOverlays
+        }
+        .overlay(alignment: .topTrailing) {
+            if showSettingsMenu {
+                ZStack(alignment: .topTrailing) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { showSettingsMenu = false }
+
+                    settingsMenuCard
+                        .padding(.top, 38)
+                        .padding(.trailing, 10)
+                        .transition(.opacity)
+                        .accessibilityAddTraits(.isModal)
+                }
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height.rounded(.up)
         } action: { newHeight in
@@ -133,37 +126,96 @@ struct LazoPopoverView: View {
         .onAppear {
             store.refreshIfStale(force: false)
         }
+        .onDisappear {
+            showSettingsMenu = false
+            selectedInboxItemID = nil
+            panel = .none
+            mainBodyHeight = 0
+            inboxListMinHeight = 0
+        }
+    }
+
+    private func settleSubpage() {
+        subpageSettled = false
+        withAnimation(Sumi.Motion.hover) {
+            subpageSettled = true
+        }
     }
 
     @ViewBuilder
-    private var mainBody: some View {
+    private var subpageBody: some View {
+        if let item = selectedInboxItem {
+            InboxDetailView(
+                item: item,
+                hasAgentHook: store.hasAgentHook,
+                onBack: {
+                    selectedInboxItemID = nil
+                },
+                onOpen: { store.openItem(item) },
+                onAck: { status, note in
+                    selectedInboxItemID = nil
+                    store.acknowledgeItem(item, status: status, note: note)
+                },
+                onDispatchAgent: { note in
+                    selectedInboxItemID = nil
+                    store.dispatchItemToAgent(item, note: note)
+                }
+            )
+        } else if case .discover = panel {
+            DiscoverListView(
+                store: store,
+                showHeader: true,
+                embedded: false,
+                onBack: { panel = .none },
+                onSwitchToManual: { panel = .manualAdd },
+                onDone: { panel = .none }
+            )
+        } else if case .manualAdd = panel {
+            DeviceFormView(
+                editing: nil,
+                onCancel: { panel = .none },
+                onSave: { dev in
+                    store.upsertDevice(dev)
+                    panel = .none
+                }
+            )
+        } else if case .edit(let target) = panel {
+            DeviceFormView(
+                editing: target,
+                onCancel: { panel = .none },
+                onDelete: {
+                    store.removeDevice(id: target.id)
+                    panel = .none
+                },
+                onSave: { dev in
+                    store.upsertDevice(dev, replacingID: target.id)
+                    panel = .none
+                }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var floatingBottomOverlays: some View {
+        VStack(spacing: 6) {
+            if let toast = store.toastMessage {
+                toastBanner(toast)
+                    .allowsHitTesting(false)
+            }
+            if store.pendingSyncCount > 0 && !isShowingSubpage {
+                pendingSyncBanner
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+        .animation(Sumi.Motion.hover, value: store.toastMessage)
+    }
+
+    @ViewBuilder
+    private var homeBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let err = store.configError {
                 configErrorBanner(err)
-            } else if case .manualAdd = panel {
-                DeviceFormView(
-                    editing: nil,
-                    onCancel: { panel = .none },
-                    onSave: { dev in
-                        store.upsertDevice(dev)
-                        panel = .none
-                    }
-                )
-                .padding(Sumi.Spacing.s3)
-            } else if case .edit(let target) = panel {
-                DeviceFormView(
-                    editing: target,
-                    onCancel: { panel = .none },
-                    onDelete: {
-                        store.removeDevice(id: target.id)
-                        panel = .none
-                    },
-                    onSave: { dev in
-                        store.upsertDevice(dev, replacingID: target.id)
-                        panel = .none
-                    }
-                )
-                .padding(Sumi.Spacing.s3)
             } else if store.devices.isEmpty {
                 emptyOnboardingSection
             } else {
@@ -182,18 +234,6 @@ struct LazoPopoverView: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 6)
-
-                if case .discover = panel {
-                    sectionHairline
-                    DiscoverListView(
-                        store: store,
-                        showHeader: true,
-                        onSwitchToManual: { panel = .manualAdd },
-                        onDone: { panel = .none }
-                    )
-                    .padding(Sumi.Spacing.s3)
-                    .background(Sumi.Colors.drawerGround)
-                }
             }
 
             if store.showInboxSection {
@@ -353,9 +393,18 @@ struct LazoPopoverView: View {
                     .font(Sumi.TypeScale.captionMedium)
                     .foregroundStyle(retryHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.accent)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                    .fill(Sumi.Colors.raised)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
+                    .strokeBorder(Sumi.Colors.hairline, lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+            .contentShape(RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { retryHovered = $0 }
@@ -369,12 +418,20 @@ struct LazoPopoverView: View {
                 .frame(width: 5.5, height: 5.5)
             Text(toast)
                 .font(Sumi.TypeScale.caption)
-                .foregroundStyle(Sumi.Colors.fgSecondary)
+                .foregroundStyle(Sumi.Colors.fgPrimary)
                 .lineLimit(1)
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(
+            Capsule()
+                .fill(Sumi.Colors.raised)
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(Sumi.Colors.hairline, lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.16), radius: 12, y: 5)
         .transition(.opacity)
     }
 
@@ -402,6 +459,7 @@ struct LazoPopoverView: View {
             DiscoverListView(
                 store: store,
                 showHeader: false,
+                embedded: true,
                 onSwitchToManual: { panel = .manualAdd },
                 onDone: { panel = .none }
             )
@@ -412,14 +470,16 @@ struct LazoPopoverView: View {
     private var inboxSection: some View {
         VStack(alignment: .leading, spacing: Sumi.Spacing.inline) {
             HStack(spacing: Sumi.Spacing.s3) {
-                tabLabel(
-                    title: L10n.tr("inbox.tab.inbox"),
-                    count: store.unreadInboxCount,
-                    urgent: store.urgentInboxCount > 0,
-                    selected: activeTab == .inbox
-                ) {
-                    selectedInboxItemID = nil
-                    inboxTab = .inbox
+                if !store.inboxItems.isEmpty || store.decideItems.isEmpty {
+                    tabLabel(
+                        title: L10n.tr("inbox.tab.inbox"),
+                        count: store.unreadInboxCount,
+                        urgent: store.urgentInboxCount > 0,
+                        selected: activeTab == .inbox
+                    ) {
+                        selectedInboxItemID = nil
+                        inboxTab = .inbox
+                    }
                 }
                 if !store.decideItems.isEmpty {
                     tabLabel(
@@ -452,54 +512,65 @@ struct LazoPopoverView: View {
             .padding(.horizontal, Sumi.Spacing.s2)
             .padding(.top, 2)
 
-            if visibleItems.isEmpty {
-                Text(L10n.tr("inbox.empty"))
-                    .font(Sumi.TypeScale.caption)
-                    .foregroundStyle(Sumi.Colors.fgMuted)
-                    .padding(.horizontal, Sumi.Spacing.s2)
-                    .padding(.vertical, 6)
-            } else {
-                let shown = Array(visibleItems.prefix(24))
-                let listContent = VStack(spacing: 1) {
-                    ForEach(shown) { item in
-                        InboxRowView(
-                            item: item,
-                            onOpen: { store.openItem(item) },
-                            onSelect: {
-                                selectedInboxItemID = item.id
-                            },
-                            onQuickApprove: {
-                                store.acknowledgeItem(item, status: .done, note: L10n.tr("inbox.action.approve"))
-                            }
-                        )
-                    }
-                    if visibleItems.count > shown.count,
-                       let more = store.config.inbox?.moreURL,
-                       let url = URL(string: more) {
-                        Button {
-                            NSWorkspace.shared.open(url)
-                        } label: {
-                            Text(L10n.tr("inbox.more", visibleItems.count - shown.count))
-                                .font(Sumi.TypeScale.caption)
-                                .foregroundStyle(Sumi.Colors.fgMuted)
-                                .padding(.horizontal, Sumi.Spacing.s2)
-                                .padding(.vertical, 6)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+            Group {
+                if visibleItems.isEmpty {
+                    Text(L10n.tr("inbox.empty"))
+                        .font(Sumi.TypeScale.caption)
+                        .foregroundStyle(Sumi.Colors.fgMuted)
+                        .padding(.horizontal, Sumi.Spacing.s2)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    let shown = Array(visibleItems.prefix(24))
+                    let listContent = VStack(spacing: 1) {
+                        ForEach(shown) { item in
+                            InboxRowView(
+                                item: item,
+                                onOpen: { store.openItem(item) },
+                                onSelect: {
+                                    selectedInboxItemID = item.id
+                                },
+                                onQuickApprove: {
+                                    store.acknowledgeItem(item, status: .done, note: L10n.tr("inbox.action.approve"))
+                                }
+                            )
                         }
-                        .buttonStyle(.plain)
-                        .pointingHandCursor()
+                        if visibleItems.count > shown.count,
+                           let more = store.config.inbox?.moreURL,
+                           let url = URL(string: more) {
+                            Button {
+                                NSWorkspace.shared.open(url)
+                            } label: {
+                                Text(L10n.tr("inbox.more", visibleItems.count - shown.count))
+                                    .font(Sumi.TypeScale.caption)
+                                    .foregroundStyle(Sumi.Colors.fgMuted)
+                                    .padding(.horizontal, Sumi.Spacing.s2)
+                                    .padding(.vertical, 6)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .pointingHandCursor()
+                        }
+                    }
+
+                    if shown.count <= 4 {
+                        listContent
+                    } else {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            listContent
+                                .background(OverlayScrollerEnforcer())
+                        }
+                        .frame(height: 268)
                     }
                 }
-
-                if shown.count <= 4 {
-                    listContent
-                } else {
-                    ScrollView(.vertical, showsIndicators: true) {
-                        listContent
-                            .background(OverlayScrollerEnforcer())
-                    }
-                    .frame(height: 268)
+            }
+            .frame(minHeight: inboxListMinHeight > 0 ? inboxListMinHeight : nil, alignment: .top)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height.rounded(.up)
+            } action: { newHeight in
+                if newHeight > inboxListMinHeight {
+                    inboxListMinHeight = newHeight
                 }
             }
         }
@@ -878,7 +949,6 @@ private struct InboxRowView: View {
 private struct InboxDetailView: View {
     let item: InboxItem
     let hasAgentHook: Bool
-    let minBodyHeight: CGFloat
     let onBack: () -> Void
     let onOpen: () -> Void
     let onAck: (InboxStatus, String) -> Void
@@ -994,7 +1064,7 @@ private struct InboxDetailView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
                 }
-                .frame(minHeight: 88, maxHeight: 140, alignment: .topLeading)
+                .frame(minHeight: 72, maxHeight: .infinity, alignment: .topLeading)
                 .background(
                     RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                         .fill(Sumi.Colors.raised)
@@ -1008,15 +1078,13 @@ private struct InboxDetailView: View {
                     fieldFocused = true
                 }
 
-                Spacer(minLength: 0)
-
                 actionBar
             }
             .padding(.horizontal, 14)
             .padding(.vertical, Sumi.Spacing.s3)
             .frame(maxHeight: .infinity, alignment: .top)
         }
-        .frame(minHeight: minBodyHeight > 0 ? minBodyHeight : nil, alignment: .top)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Sumi.Colors.paper)
         .background(
             Button("", action: submitPrimary)
