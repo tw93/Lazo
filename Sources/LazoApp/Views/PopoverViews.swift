@@ -19,6 +19,8 @@ struct LazoPopoverView: View {
     @State private var logHovered = false
     @State private var retryHovered = false
     @State private var contentHeight: CGFloat = 0
+    @State private var mainBodyHeight: CGFloat = 0
+    @State private var detailSettled = true
 
     private var activeTab: InboxTab {
         if inboxTab == .inbox && store.inboxItems.isEmpty && !store.decideItems.isEmpty {
@@ -47,29 +49,36 @@ struct LazoPopoverView: View {
                     InboxDetailView(
                         item: item,
                         hasAgentHook: store.hasAgentHook,
+                        minBodyHeight: mainBodyHeight,
                         onBack: {
-                            withAnimation(Sumi.Motion.hover) {
-                                selectedInboxItemID = nil
-                            }
+                            selectedInboxItemID = nil
                         },
                         onOpen: { store.openItem(item) },
                         onAck: { status, note in
-                            withAnimation(Sumi.Motion.hover) {
-                                selectedInboxItemID = nil
-                            }
+                            selectedInboxItemID = nil
                             store.acknowledgeItem(item, status: status, note: note)
                         },
                         onDispatchAgent: { note in
-                            withAnimation(Sumi.Motion.hover) {
-                                selectedInboxItemID = nil
-                            }
+                            selectedInboxItemID = nil
                             store.dispatchItemToAgent(item, note: note)
                         }
                     )
-                    .transition(.opacity)
+                    .opacity(detailSettled ? 1.0 : 0.88)
+                    .onAppear {
+                        detailSettled = false
+                        withAnimation(Sumi.Motion.hover) {
+                            detailSettled = true
+                        }
+                    }
                 } else {
                     mainBody
-                        .transition(.opacity)
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height.rounded(.up)
+                        } action: { newHeight in
+                            if newHeight > 0 {
+                                mainBodyHeight = newHeight
+                            }
+                        }
                 }
 
                 if store.pendingSyncCount > 0 {
@@ -82,7 +91,6 @@ struct LazoPopoverView: View {
                     toastBanner(toast)
                 }
             }
-            .animation(Sumi.Motion.hover, value: selectedInboxItemID)
             .animation(Sumi.Motion.hover, value: store.toastMessage)
             .accessibilityHidden(showSettingsMenu)
             .allowsHitTesting(!showSettingsMenu)
@@ -117,9 +125,7 @@ struct LazoPopoverView: View {
             if showSettingsMenu {
                 showSettingsMenu = false
             } else if selectedInboxItemID != nil {
-                withAnimation(Sumi.Motion.hover) {
-                    selectedInboxItemID = nil
-                }
+                selectedInboxItemID = nil
             } else if panel != .none {
                 panel = .none
             }
@@ -460,9 +466,7 @@ struct LazoPopoverView: View {
                             item: item,
                             onOpen: { store.openItem(item) },
                             onSelect: {
-                                withAnimation(Sumi.Motion.hover) {
-                                    selectedInboxItemID = item.id
-                                }
+                                selectedInboxItemID = item.id
                             },
                             onQuickApprove: {
                                 store.acknowledgeItem(item, status: .done, note: L10n.tr("inbox.action.approve"))
@@ -874,6 +878,7 @@ private struct InboxRowView: View {
 private struct InboxDetailView: View {
     let item: InboxItem
     let hasAgentHook: Bool
+    let minBodyHeight: CGFloat
     let onBack: () -> Void
     let onOpen: () -> Void
     let onAck: (InboxStatus, String) -> Void
@@ -960,7 +965,7 @@ private struct InboxDetailView: View {
                             summaryText
                                 .background(OverlayScrollerEnforcer())
                         }
-                        .frame(height: 96)
+                        .frame(height: 120)
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 9)
@@ -989,7 +994,7 @@ private struct InboxDetailView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
                 }
-                .frame(minHeight: 74, maxHeight: 116, alignment: .topLeading)
+                .frame(minHeight: 88, maxHeight: 140, alignment: .topLeading)
                 .background(
                     RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                         .fill(Sumi.Colors.raised)
@@ -1003,11 +1008,15 @@ private struct InboxDetailView: View {
                     fieldFocused = true
                 }
 
+                Spacer(minLength: 0)
+
                 actionBar
             }
             .padding(.horizontal, 14)
             .padding(.vertical, Sumi.Spacing.s3)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
+        .frame(minHeight: minBodyHeight > 0 ? minBodyHeight : nil, alignment: .top)
         .background(Sumi.Colors.paper)
         .background(
             Button("", action: submitPrimary)
