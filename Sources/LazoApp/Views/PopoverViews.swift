@@ -574,7 +574,7 @@ private struct DeviceRowView: View {
                     .compositingGroup()
 
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: Sumi.Spacing.inline) {
+                        HStack(alignment: .firstTextBaseline, spacing: Sumi.Spacing.inline) {
                             Text(device.name)
                                 .font(Sumi.TypeScale.body)
                                 .foregroundStyle(Sumi.Colors.fgPrimary)
@@ -582,7 +582,18 @@ private struct DeviceRowView: View {
 
                             if store.isConnected(device) {
                                 SumiInlineBadge(text: L10n.tr("status.connected"), tone: .success)
-                            } else if isWaking {
+                            } else if let ms = state.latencyMs {
+                                let routePrefix = state.viaTunnel ? "\(state.reachableLabel ?? "tunnel") · " : ""
+                                Text("\(routePrefix)\(ms) ms")
+                                    .font(Sumi.TypeScale.caption.monospacedDigit())
+                                    .foregroundStyle(Sumi.Colors.fgMuted)
+                            } else if !state.checking {
+                                Text(store.onLocalNetwork ? L10n.tr("status.offline") : L10n.tr("status.remote"))
+                                    .font(Sumi.TypeScale.caption)
+                                    .foregroundStyle(Sumi.Colors.fgMuted)
+                            }
+
+                            if isWaking {
                                 SumiInlineBadge(text: L10n.tr("status.waking"), tone: .warning)
                             } else if let lease {
                                 let mins = max(1, lease.remainingSeconds() / 60)
@@ -593,19 +604,6 @@ private struct DeviceRowView: View {
                             }
 
                             Spacer(minLength: 4)
-
-                            if !store.isConnected(device) {
-                                if let ms = state.latencyMs {
-                                    let routePrefix = state.viaTunnel ? "\(state.reachableLabel ?? "tunnel") · " : ""
-                                    Text("\(routePrefix)\(ms) ms")
-                                        .font(Sumi.TypeScale.caption.monospacedDigit())
-                                        .foregroundStyle(Sumi.Colors.fgMuted)
-                                } else if !state.checking {
-                                    Text(store.onLocalNetwork ? L10n.tr("status.offline") : L10n.tr("status.remote"))
-                                        .font(Sumi.TypeScale.caption)
-                                        .foregroundStyle(Sumi.Colors.fgMuted)
-                                }
-                            }
                         }
 
                         Text(subtitleLine)
