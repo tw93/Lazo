@@ -10,10 +10,10 @@ enum Sumi {
         static let cardButton = pair(light: 0xFFFFFF, dark: 0x33312E)
         static let cardButtonHover = pair(light: 0xF0EEE8, dark: 0x3E3C38)
 
-        // Warm ink ladder (fgPrimary / fgSecondary / fgMuted all clear 4.5:1; fgFaint is decorative only)
+        // Warm ink ladder (fgPrimary / fgSecondary / fgMuted all clear 4.5:1 on every ground; fgFaint is decorative only)
         static let fgPrimary = pair(light: 0x363433, dark: 0xECEAE4)
         static let fgSecondary = pair(light: 0x504E49, dark: 0xBDB9AF)
-        static let fgMuted = pair(light: 0x64625C, dark: 0x9A968D)
+        static let fgMuted = pair(light: 0x6E6B65, dark: 0x9A968D)
         static let fgFaint = pair(light: 0xBAB6AF, dark: 0xECEAE5, darkAlpha: 0.26)
 
         // Surfaces & 0.5pt structural hairlines

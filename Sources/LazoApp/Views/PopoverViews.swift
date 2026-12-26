@@ -93,13 +93,13 @@ struct LazoPopoverView: View {
                     .onTapGesture { showSettingsMenu = false }
 
                 settingsMenuCard
-                    .padding(.top, 42)
-                    .padding(.trailing, Sumi.Spacing.s3)
+                    .padding(.top, 38)
+                    .padding(.trailing, 10)
                     .transition(.opacity)
                     .accessibilityAddTraits(.isModal)
             }
         }
-        .frame(width: 392)
+        .frame(width: 348)
         .fixedSize(horizontal: false, vertical: true)
         .background(Sumi.Colors.paper)
         .onGeometryChange(for: CGFloat.self) { proxy in
@@ -109,7 +109,7 @@ struct LazoPopoverView: View {
                 contentHeight = newHeight
             }
         }
-        .background(PopoverWindowSizeSync(targetSize: CGSize(width: 392, height: contentHeight)))
+        .background(PopoverWindowSizeSync(targetSize: CGSize(width: 348, height: contentHeight)))
         .defaultPointerRoot()
         .focusEffectDisabled()
         .onExitCommand {
@@ -161,7 +161,7 @@ struct LazoPopoverView: View {
             } else if store.devices.isEmpty {
                 emptyOnboardingSection
             } else {
-                VStack(spacing: 2) {
+                VStack(spacing: 1) {
                     ForEach(store.devices) { device in
                         DeviceRowView(
                             device: device,
@@ -174,8 +174,8 @@ struct LazoPopoverView: View {
                         )
                     }
                 }
-                .padding(.horizontal, Sumi.Spacing.s2)
-                .padding(.vertical, Sumi.Spacing.s2)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
 
                 if case .discover = panel {
                     sectionHairline
@@ -204,19 +204,24 @@ struct LazoPopoverView: View {
     }
 
     private var headerBar: some View {
-        HStack(spacing: Sumi.Spacing.s2) {
-            Text("Lazo")
-                .font(Sumi.TypeScale.title)
-                .foregroundStyle(Sumi.Colors.fgPrimary)
+        HStack(alignment: .center, spacing: Sumi.Spacing.s2) {
+            HStack(alignment: .firstTextBaseline, spacing: Sumi.Spacing.s2) {
+                Text("Lazo")
+                    .font(Sumi.TypeScale.title)
+                    .foregroundStyle(Sumi.Colors.fgPrimary)
 
-            if !store.devices.isEmpty {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(statusColor)
-                        .frame(width: 5.5, height: 5.5)
-                    Text(statusText)
-                        .font(Sumi.TypeScale.caption)
-                        .foregroundStyle(Sumi.Colors.fgMuted)
+                if !store.devices.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Circle()
+                            .fill(statusColor)
+                            .frame(width: 5, height: 5)
+                            .alignmentGuide(.firstTextBaseline) { d in
+                                d[VerticalAlignment.center] + 3.6
+                            }
+                        Text(statusText)
+                            .font(Sumi.TypeScale.caption)
+                            .foregroundStyle(Sumi.Colors.fgMuted)
+                    }
                 }
             }
 
@@ -256,8 +261,9 @@ struct LazoPopoverView: View {
                 }
             }
         }
-        .padding(.horizontal, Sumi.Spacing.s4)
-        .padding(.vertical, 10)
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .padding(.vertical, 8)
     }
 
     private var settingsMenuCard: some View {
@@ -341,8 +347,8 @@ struct LazoPopoverView: View {
                     .font(Sumi.TypeScale.captionMedium)
                     .foregroundStyle(retryHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.accent)
             }
-            .padding(.horizontal, Sumi.Spacing.s4)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -361,8 +367,8 @@ struct LazoPopoverView: View {
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Sumi.Spacing.s4)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
         .transition(.opacity)
     }
 
@@ -448,7 +454,7 @@ struct LazoPopoverView: View {
                     .padding(.vertical, 6)
             } else {
                 let shown = Array(visibleItems.prefix(24))
-                let listContent = VStack(spacing: 2) {
+                let listContent = VStack(spacing: 1) {
                     ForEach(shown) { item in
                         InboxRowView(
                             item: item,
@@ -489,13 +495,13 @@ struct LazoPopoverView: View {
                         listContent
                             .background(OverlayScrollerEnforcer())
                     }
-                    .frame(height: 288)
+                    .frame(height: 268)
                 }
             }
         }
-        .padding(.horizontal, Sumi.Spacing.s2)
-        .padding(.top, Sumi.Spacing.s2)
-        .padding(.bottom, Sumi.Spacing.s3)
+        .padding(.horizontal, 6)
+        .padding(.top, 7)
+        .padding(.bottom, 8)
     }
 
     private func tabLabel(title: String, count: Int, urgent: Bool, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -551,30 +557,18 @@ private struct DeviceRowView: View {
     @State private var disconnectHovered = false
 
     var body: some View {
-        HStack(spacing: Sumi.Spacing.s2) {
+        HStack(spacing: Sumi.Spacing.inline) {
             Button {
                 store.activateOrConnect(device)
             } label: {
                 HStack(spacing: 10) {
-                    // Knockout cutout around the dot so row hover never shows a paper-colored halo.
-                    ZStack(alignment: .bottomTrailing) {
-                        Image(systemName: device.effectiveIcon)
-                            .font(.system(size: 14.5, weight: .regular))
-                            .foregroundStyle(state.isOnline ? Sumi.Colors.fgPrimary.opacity(0.85) : Sumi.Colors.fgMuted)
-                            .frame(width: 24, height: 24)
-                        Circle()
-                            .frame(width: 9, height: 9)
-                            .blendMode(.destinationOut)
-                            .offset(x: 1, y: 1)
-                        Circle()
-                            .fill(dotColor)
-                            .frame(width: 6, height: 6)
-                            .offset(x: 0.5, y: 0.5)
-                    }
-                    .compositingGroup()
+                    Image(systemName: device.effectiveIcon)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(state.isOnline ? Sumi.Colors.fgSecondary : Sumi.Colors.fgMuted)
+                        .frame(width: 20, height: 20)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: Sumi.Spacing.inline) {
+                        HStack(alignment: .firstTextBaseline, spacing: Sumi.Spacing.s2) {
                             Text(device.name)
                                 .font(Sumi.TypeScale.body)
                                 .foregroundStyle(Sumi.Colors.fgPrimary)
@@ -584,13 +578,38 @@ private struct DeviceRowView: View {
                                 SumiInlineBadge(text: L10n.tr("status.connected"), tone: .success)
                             } else if let ms = state.latencyMs {
                                 let routePrefix = state.viaTunnel ? "\(state.reachableLabel ?? "tunnel") · " : ""
-                                Text("\(routePrefix)\(ms) ms")
-                                    .font(Sumi.TypeScale.caption.monospacedDigit())
-                                    .foregroundStyle(Sumi.Colors.fgMuted)
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    Circle()
+                                        .fill(dotColor)
+                                        .frame(width: 5, height: 5)
+                                        .alignmentGuide(.firstTextBaseline) { d in
+                                            d[VerticalAlignment.center] + 3.6
+                                        }
+                                    Text("\(routePrefix)\(ms) ms")
+                                        .font(Sumi.TypeScale.caption.monospacedDigit())
+                                        .foregroundStyle(Sumi.Colors.fgMuted)
+                                        .lineLimit(1)
+                                }
                             } else if !state.checking {
-                                Text(store.onLocalNetwork ? L10n.tr("status.offline") : L10n.tr("status.remote"))
-                                    .font(Sumi.TypeScale.caption)
-                                    .foregroundStyle(Sumi.Colors.fgMuted)
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    Circle()
+                                        .fill(dotColor)
+                                        .frame(width: 5, height: 5)
+                                        .alignmentGuide(.firstTextBaseline) { d in
+                                            d[VerticalAlignment.center] + 3.6
+                                        }
+                                    Text(store.onLocalNetwork ? L10n.tr("status.offline") : L10n.tr("status.remote"))
+                                        .font(Sumi.TypeScale.caption)
+                                        .foregroundStyle(Sumi.Colors.fgMuted)
+                                        .lineLimit(1)
+                                }
+                            } else {
+                                Circle()
+                                    .fill(dotColor)
+                                    .frame(width: 5, height: 5)
+                                    .alignmentGuide(.firstTextBaseline) { d in
+                                        d[VerticalAlignment.center] + 3.6
+                                    }
                             }
 
                             if isWaking {
@@ -627,7 +646,7 @@ private struct DeviceRowView: View {
                             .font(Sumi.TypeScale.captionMedium)
                             .foregroundStyle(Sumi.Colors.danger)
                             .padding(.horizontal, 8)
-                            .frame(height: 24)
+                            .frame(height: 22)
                             .background(
                                 Capsule()
                                     .fill(disconnectHovered ? Sumi.Colors.dangerSoft : Sumi.Colors.surfaceControl)
@@ -646,9 +665,9 @@ private struct DeviceRowView: View {
                         store.openSSH(device)
                     } label: {
                         Image(systemName: "terminal")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 11, weight: .regular))
                             .foregroundStyle(sshHovered ? Sumi.Colors.fgPrimary : Sumi.Colors.fgMuted)
-                            .frame(width: 24, height: 24)
+                            .frame(width: 22, height: 22)
                             .background(Circle().fill(sshHovered ? Sumi.Colors.surfaceRaised : .clear))
                             .contentShape(Circle())
                     }
@@ -660,8 +679,9 @@ private struct DeviceRowView: View {
                 }
             }
         }
-        .padding(.horizontal, Sumi.Spacing.s2)
-        .padding(.vertical, 7)
+        .padding(.leading, Sumi.Spacing.s2)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                 .fill(hovered ? Sumi.Colors.surfaceControl : .clear)
@@ -827,7 +847,7 @@ private struct InboxRowView: View {
             }
         }
         .padding(.horizontal, Sumi.Spacing.s2)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: Sumi.Radius.sm, style: .continuous)
                 .fill(hovered ? Sumi.Colors.surfaceControl : .clear)
@@ -897,7 +917,7 @@ private struct InboxDetailView: View {
                     .pointingHandCursor()
                 }
             }
-            .padding(.horizontal, Sumi.Spacing.s4)
+            .padding(.horizontal, 14)
             .padding(.vertical, 8)
 
             Rectangle()
@@ -985,7 +1005,7 @@ private struct InboxDetailView: View {
 
                 actionBar
             }
-            .padding(.horizontal, Sumi.Spacing.s4)
+            .padding(.horizontal, 14)
             .padding(.vertical, Sumi.Spacing.s3)
         }
         .background(Sumi.Colors.paper)
